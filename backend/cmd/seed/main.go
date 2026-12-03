@@ -85,18 +85,21 @@ func resetSimulationState(db *sql.DB) error {
 		"DELETE FROM bimbingan_bookings",
 		"DELETE FROM bimbingan_schedules",
 		"DELETE FROM audit_logs",
+		"DELETE FROM student_grades",
+		"DELETE FROM students",
+		"DELETE FROM users WHERE role = 'mahasiswa'",
 		"UPDATE classes SET terisi = 0, kuota = 40",
-		`UPDATE students SET
-			status_krs = 'DRAFT',
-			jalur_pengesahan = NULL,
-			waktu_pengajuan = NULL,
-			waktu_sah = NULL,
-			catatan_revisi = NULL,
-			alasan_bimbingan = NULL,
-			alasan_escalation = NULL,
-			revisi_courses = NULL,
-			krs_number = NULL`,
-		"UPDATE academic_periods SET status = 'BELUM_DIBUKA', fase = 'PRA_KRS' WHERE is_active = TRUE",
+		`UPDATE academic_periods SET
+			status = 'BELUM_DIBUKA',
+			fase = 'PRA_KRS',
+			tahun_akademik = '2026/2027',
+			semester = 'Ganjil',
+			tanggal_mulai = '2026-12-01',
+			tanggal_selesai_krs = '2026-12-10',
+			tanggal_mulai_kprs = '2026-12-11',
+			tanggal_selesai = '2026-12-18',
+			catatan = 'Periode Pra-KRS Semester Ganjil 2026/2027 Prodi S1 Teknik Informatika UTM'
+		WHERE is_active = TRUE`,
 	}
 	for _, q := range stmts {
 		if _, err := db.Exec(q); err != nil {
@@ -120,9 +123,9 @@ func seedAcademicPeriod(db *sql.DB) (int64, error) {
 		INSERT INTO academic_periods (tahun_akademik, semester, status, fase, tanggal_mulai, tanggal_selesai_krs, tanggal_mulai_kprs, tanggal_selesai, is_active, catatan)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
-	res, err := db.Exec(query, "2024/2025", "Ganjil", "BELUM_DIBUKA", "PRA_KRS",
-		"2024-09-01", "2024-09-14", "2024-09-15", "2024-09-22", true,
-		"Periode Pra-KRS Semester Ganjil 2024/2025 Prodi S1 Teknik Informatika UTM",
+	res, err := db.Exec(query, "2026/2027", "Ganjil", "BELUM_DIBUKA", "PRA_KRS",
+		"2026-12-01", "2026-12-10", "2026-12-11", "2026-12-18", true,
+		"Periode Pra-KRS Semester Ganjil 2026/2027 Prodi S1 Teknik Informatika UTM",
 	)
 	if err != nil {
 		return 0, err
@@ -269,22 +272,33 @@ func seedLecturers(db *sql.DB, passwordHash string) error {
 }
 
 func seedStudents(db *sql.DB, passwordHash string) error {
-	rows, err := db.Query("SELECT id FROM lecturers ORDER BY id ASC")
+	rows, err := db.Query("SELECT id, nidn FROM lecturers ORDER BY id ASC")
 	if err != nil {
 		return fmt.Errorf("gagal query dosen untuk DPA: %w", err)
 	}
 	defer rows.Close()
 
-	var lecturerIDs []int
+	var allLecturerIDs []int
+	var advisorIDs []int
+	var rikaID int
 	for rows.Next() {
 		var id int
-		if err := rows.Scan(&id); err != nil {
+		var nidn string
+		if err := rows.Scan(&id, &nidn); err != nil {
 			return err
 		}
-		lecturerIDs = append(lecturerIDs, id)
+		allLecturerIDs = append(allLecturerIDs, id)
+		if nidn == "197807252005012001" {
+			rikaID = id
+		}
+		if nidn != "198303052006042002" {
+			advisorIDs = append(advisorIDs, id)
+		}
 	}
-
-	if len(lecturerIDs) == 0 {
+	if len(advisorIDs) == 0 {
+		advisorIDs = allLecturerIDs
+	}
+	if len(advisorIDs) == 0 {
 		return fmt.Errorf("tidak ada dosen terdaftar untuk dijadikan DPA")
 	}
 
@@ -300,13 +314,22 @@ func seedStudents(db *sql.DB, passwordHash string) error {
 
 	studentStmt, err := db.Prepare(`
 		INSERT INTO students (user_id, nim, nama, angkatan, semester, prodi, dpa_id, sks_maks, status_krs)
-		VALUES (?, ?, ?, 2024, 1, 'S1 Teknik Informatika', ?, 20, 'DRAFT')
-		ON DUPLICATE KEY UPDATE nama=VALUES(nama), dpa_id=VALUES(dpa_id);
+		VALUES (?, ?, ?, ?, ?, 'S1 Teknik Informatika', ?, 20, 'DRAFT')
+		ON DUPLICATE KEY UPDATE nama=VALUES(nama), angkatan=VALUES(angkatan), semester=VALUES(semester), dpa_id=VALUES(dpa_id);
 	`)
 	if err != nil {
 		return err
 	}
 	defer studentStmt.Close()
+
+	demoPriorityNIMs := map[string]bool{
+		"240411100001": true,
+		"240411100002": true,
+		"250411100001": true,
+		"250411100002": true,
+		"260411100001": true,
+		"260411100002": true,
+	}
 
 	for i, s := range studentSeeds {
 		if _, err := userStmt.Exec(s.NIM, passwordHash); err != nil {
@@ -318,8 +341,11 @@ func seedStudents(db *sql.DB, passwordHash string) error {
 			return fmt.Errorf("gagal ambil user_id mahasiswa %s: %w", s.NIM, err)
 		}
 
-		dpaID := lecturerIDs[i%len(lecturerIDs)]
-		if _, err := studentStmt.Exec(userID, s.NIM, s.Nama, dpaID); err != nil {
+		dpaID := advisorIDs[i%len(advisorIDs)]
+		if demoPriorityNIMs[s.NIM] && rikaID > 0 {
+			dpaID = rikaID
+		}
+		if _, err := studentStmt.Exec(userID, s.NIM, s.Nama, s.Angkatan, s.Semester, dpaID); err != nil {
 			return fmt.Errorf("gagal insert profil mahasiswa %s: %w", s.Nama, err)
 		}
 	}
@@ -421,45 +447,215 @@ func seedClasses(db *sql.DB, periodID int64) error {
 	return nil
 }
 
-// Seed skenario awal kosongan sesuai alur BPMN dari Pra-KRS:
-// hanya menyiapkan riwayat akademik (student_grades) semester lalu untuk mahasiswa Semester 3,
-// tanpa mengisi kelas, antrean, booking bimbingan, maupun pengajuan KRS terlebih dahulu.
+// Seed riwayat nilai (student_grades), IPK, IPS lalu, dan batas SKS maksimal
+// berdasarkan angkatan:
+//   - Angkatan 2024 (Semester 5): riwayat nilai Semester 1..4 (78 SKS -> memenuhi prasyarat SKS & kode MK Sem 5)
+//   - Angkatan 2025 (Semester 3): riwayat nilai Semester 1..2 (39 SKS -> memenuhi prasyarat kode MK Sem 3)
+//   - Angkatan 2026 (Semester 1): mahasiswa baru tanpa riwayat nilai (IPK 0.00, maks 20 SKS)
 func seedDemoScenarios(db *sql.DB, _ int64) error {
 	var gradesCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM student_grades").Scan(&gradesCount); err == nil && gradesCount == 0 {
-		var salwaID, jayroID int
-		_ = db.QueryRow("SELECT id FROM students WHERE nim = '240411100134'").Scan(&salwaID)
-		_ = db.QueryRow("SELECT id FROM students WHERE nim = '240411100175'").Scan(&jayroID)
-
-		// Salwa Sekar Gading (240411100134) -> Semester 3, IPK 3.82 (maks 24 SKS), status tetap DRAFT & 0 MK terpilih
-		if salwaID > 0 {
-			_, _ = db.Exec(`UPDATE students SET semester=3, ipk=3.82, ips_lalu=3.85, sks_maks=24, status_krs='DRAFT' WHERE id=?`, salwaID)
-			_, _ = db.Exec(`INSERT INTO student_grades (student_id, semester, tahun_akademik, kode_mk, nama_mk, sks, nilai_huruf, bobot, status) VALUES
-				(?, 1, 'Gasal 2023/2024', 'IF2211', 'Pengantar Teknologi Informasi (P)', 3, 'A', 4.00, 'SELESAI'),
-				(?, 1, 'Gasal 2023/2024', 'IF2212', 'Matematika Teknik', 2, 'A-', 3.75, 'SELESAI'),
-				(?, 1, 'Gasal 2023/2024', 'IF2213', 'Algoritma & Dasar Pemrograman (P)', 4, 'A', 4.00, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2214', 'Struktur Data (P)', 4, 'A', 4.00, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2217', 'Matematika Diskret', 3, 'A-', 3.75, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2218', 'Organisasi Komputer dan Sistem Operasi', 3, 'B+', 3.50, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2219', 'Dasar Pemrograman Web (P)', 4, 'A', 4.00, 'SELESAI')
-			`, salwaID, salwaID, salwaID, salwaID, salwaID, salwaID, salwaID)
-		}
-
-		// Muhamad Jayro Fadil Mukolip (240411100175) -> Semester 3, IPK 2.68 (maks 18 SKS), status tetap DRAFT & 0 MK terpilih
-		if jayroID > 0 {
-			_, _ = db.Exec(`UPDATE students SET semester=3, ipk=2.68, ips_lalu=2.55, sks_maks=18, status_krs='DRAFT' WHERE id=?`, jayroID)
-			_, _ = db.Exec(`INSERT INTO student_grades (student_id, semester, tahun_akademik, kode_mk, nama_mk, sks, nilai_huruf, bobot, status) VALUES
-				(?, 1, 'Gasal 2023/2024', 'IF2211', 'Pengantar Teknologi Informasi (P)', 3, 'B', 3.00, 'SELESAI'),
-				(?, 1, 'Gasal 2023/2024', 'IF2212', 'Matematika Teknik', 2, 'C+', 2.50, 'SELESAI'),
-				(?, 1, 'Gasal 2023/2024', 'IF2213', 'Algoritma & Dasar Pemrograman (P)', 4, 'B-', 2.75, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2214', 'Struktur Data (P)', 4, 'C+', 2.50, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2217', 'Matematika Diskret', 3, 'B-', 2.75, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2218', 'Organisasi Komputer dan Sistem Operasi', 3, 'C+', 2.50, 'SELESAI'),
-				(?, 2, 'Genap 2023/2024', 'IF2219', 'Dasar Pemrograman Web (P)', 4, 'B-', 2.75, 'SELESAI')
-			`, jayroID, jayroID, jayroID, jayroID, jayroID, jayroID, jayroID)
-		}
-		fmt.Println("✓ Riwayat nilai semester lalu (student_grades) siap; seluruh mahasiswa tetap DRAFT & kelas 0/kuota")
+	if err := db.QueryRow("SELECT COUNT(*) FROM student_grades").Scan(&gradesCount); err != nil || gradesCount > 0 {
+		return nil
 	}
 
+	type pastCourse struct {
+		sem  int
+		kode string
+		nama string
+		sks  int
+	}
+	semCourses := []pastCourse{
+		// Semester 1 (19 SKS)
+		{1, "UNG112", "Pendidikan Agama Islam", 2},
+		{1, "UNG118", "Kewarganegaraan", 2},
+		{1, "UNG119", "Bahasa Indonesia", 2},
+		{1, "UNG120", "Pancasila", 2},
+		{1, "UNG121", "Bahasa Inggris", 2},
+		{1, "IF2211", "Pengantar Teknologi Informasi (P)", 3},
+		{1, "IF2212", "Matematika Teknik", 2},
+		{1, "IF2213", "Algoritma & Dasar Pemrograman (P)", 4},
+		// Semester 2 (20 SKS) -> Kumulatif Sem 1-2 = 39 SKS
+		{2, "IF2214", "Struktur Data (P)", 4},
+		{2, "IF2215", "Metode Statistika", 3},
+		{2, "IF2216", "Komputasi Aljabar Linier", 3},
+		{2, "IF2217", "Matematika Diskret", 3},
+		{2, "IF2218", "Organisasi Komputer dan Sistem Operasi", 3},
+		{2, "IF2219", "Dasar Pemrograman Web (P)", 4},
+		// Semester 3 (19 SKS)
+		{3, "IF2220", "Pengembangan Aplikasi Web (P)", 4},
+		{3, "IF2221", "Basis Data I", 3},
+		{3, "IF2222", "Jaringan Komputer I (P)", 4},
+		{3, "IF2223", "Teori Komputasi", 3},
+		{3, "IF2241", "Etika Profesional", 2},
+		{3, "IF2242", "Sistem Informasi", 3},
+		// Semester 4 (20 SKS) -> Kumulatif Sem 1-4 = 78 SKS (lolos syarat 50 & 70 SKS)
+		{4, "IF2224", "Penambangan Data", 3},
+		{4, "IF2225", "Rekayasa Perangkat Lunak", 3},
+		{4, "IF2226", "Kecerdasan Komputasional", 3},
+		{4, "IF2227", "Basis Data II", 3},
+		{4, "IF2248", "Bahasa Inggris Informatika", 2},
+		{4, "IF2251", "Grafika Komputer", 3},
+		{4, "IF2252", "Strategi Algoritma", 3},
+	}
+
+	type gradeVal struct {
+		huruf string
+		bobot float64
+	}
+	highPool := []gradeVal{{"A", 4.00}, {"A-", 3.75}, {"A", 4.00}, {"B+", 3.50}, {"A-", 3.75}}
+	midPool := []gradeVal{{"B+", 3.50}, {"B", 3.00}, {"B-", 2.75}, {"C+", 2.50}, {"B", 3.00}}
+	lowPool := []gradeVal{{"C+", 2.50}, {"C", 2.00}, {"B-", 2.75}, {"C", 2.00}, {"C+", 2.50}}
+
+	academicYearLabel := func(angkatan int, sem int) string {
+		startYr := angkatan + (sem-1)/2
+		if sem%2 == 1 {
+			return fmt.Sprintf("Gasal %d/%d", startYr, startYr+1)
+		}
+		return fmt.Sprintf("Genap %d/%d", startYr, startYr+1)
+	}
+	sksFromIPS := func(ips float64) int {
+		switch {
+		case ips >= 3.00:
+			return 24
+		case ips >= 2.50:
+			return 21
+		case ips >= 2.00:
+			return 18
+		default:
+			return 15
+		}
+	}
+
+	type studentRow struct {
+		id       int
+		nim      string
+		angkatan int
+		semester int
+	}
+	rows, err := db.Query("SELECT id, nim, angkatan, semester FROM students ORDER BY id ASC")
+	if err != nil {
+		return err
+	}
+	var allStudents []studentRow
+	for rows.Next() {
+		var s studentRow
+		if err := rows.Scan(&s.id, &s.nim, &s.angkatan, &s.semester); err != nil {
+			rows.Close()
+			return err
+		}
+		allStudents = append(allStudents, s)
+	}
+	rows.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	gradeStmt, err := tx.Prepare(`
+		INSERT INTO student_grades (student_id, semester, tahun_akademik, kode_mk, nama_mk, sks, nilai_huruf, bobot, status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'SELESAI')
+	`)
+	if err != nil {
+		return err
+	}
+	defer gradeStmt.Close()
+
+	updateStudentStmt, err := tx.Prepare(`
+		UPDATE students SET ipk = ?, ips_lalu = ?, sks_maks = ?, status_krs = 'DRAFT' WHERE id = ?
+	`)
+	if err != nil {
+		return err
+	}
+	defer updateStudentStmt.Close()
+
+	seededGrades := 0
+	for idx, st := range allStudents {
+		if st.semester <= 1 {
+			if _, err := updateStudentStmt.Exec(0.00, 0.00, 20, st.id); err != nil {
+				return err
+			}
+			continue
+		}
+
+		maxPastSem := st.semester - 1
+		// Profil nilai per mahasiswa (akun #1 berprestasi tinggi; akun #2 ada nilai D prasyarat + IPS rendah)
+		tier := "mid"
+		switch {
+		case st.nim == "240411100001" || st.nim == "250411100001":
+			tier = "high"
+		case st.nim == "240411100002" || st.nim == "250411100002":
+			tier = "low"
+		case idx%5 == 0 || idx%5 == 2:
+			tier = "high"
+		case idx%5 == 4:
+			tier = "low"
+		}
+
+		var totalQuality float64
+		var totalSKS int
+		var lastSemQuality float64
+		var lastSemSKS int
+
+		for cIdx, c := range semCourses {
+			if c.sem > maxPastSem {
+				continue
+			}
+			var gv gradeVal
+			switch tier {
+			case "high":
+				gv = highPool[(idx+cIdx)%len(highPool)]
+			case "low":
+				gv = lowPool[(idx+cIdx)%len(lowPool)]
+			default:
+				gv = midPool[(idx+cIdx)%len(midPool)]
+			}
+
+			// Skenario gagal prasyarat (nilai D) agar validasi prasyarat minimal C bisa didemokan langsung
+			if st.nim == "250411100002" && (c.kode == "IF2214" || c.kode == "IF2218") {
+				gv = gradeVal{"D", 1.00}
+			} else if st.nim == "240411100002" && (c.kode == "IF2225" || c.kode == "IF2226") {
+				gv = gradeVal{"D", 1.00}
+			} else if tier == "low" && st.semester == 3 && c.kode == "IF2214" {
+				gv = gradeVal{"D", 1.00}
+			} else if tier == "low" && st.semester == 5 && c.kode == "IF2225" {
+				gv = gradeVal{"D", 1.00}
+			}
+
+			if _, err := gradeStmt.Exec(
+				st.id, c.sem, academicYearLabel(st.angkatan, c.sem),
+				c.kode, c.nama, c.sks, gv.huruf, gv.bobot,
+			); err != nil {
+				return err
+			}
+			seededGrades++
+			totalQuality += gv.bobot * float64(c.sks)
+			totalSKS += c.sks
+			if c.sem == maxPastSem {
+				lastSemQuality += gv.bobot * float64(c.sks)
+				lastSemSKS += c.sks
+			}
+		}
+
+		ipk := 0.0
+		if totalSKS > 0 {
+			ipk = float64(int((totalQuality/float64(totalSKS))*100+0.5)) / 100
+		}
+		ipsLalu := ipk
+		if lastSemSKS > 0 {
+			ipsLalu = float64(int((lastSemQuality/float64(lastSemSKS))*100+0.5)) / 100
+		}
+		sksMaks := sksFromIPS(ipsLalu)
+
+		if _, err := updateStudentStmt.Exec(ipk, ipsLalu, sksMaks, st.id); err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	fmt.Printf("✓ %d Riwayat nilai (student_grades) lintas Angkatan 2024 & 2025 siap; kelas 0/kuota\n", seededGrades)
 	return nil
 }

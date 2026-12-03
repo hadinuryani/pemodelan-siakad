@@ -585,3 +585,39 @@ func TestAutoPlotResolvesOrRejectsConflicts(t *testing.T) {
 		t.Fatalf("expected ApplyAutoPlotting NOT to be called when conflicts remain")
 	}
 }
+
+func TestCheckCoursePrerequisiteWithSKS(t *testing.T) {
+	cGrade := "B"
+	dGrade := "D"
+	history := []model.IPSHistoryEntry{
+		{
+			Semester: 1,
+			Status:   "SELESAI",
+			MataKuliah: []model.StudentGradeItem{
+				{Kode: "IF2211", SKS: 3, NilaiHuruf: &cGrade},
+				{Kode: "IF2214", SKS: 4, NilaiHuruf: &dGrade}, // Tidak lulus (D) -> SKS tidak dihitung
+			},
+		},
+		{
+			Semester: 2,
+			Status:   "SELESAI",
+			MataKuliah: []model.StudentGradeItem{
+				{Kode: "IF2220", SKS: 48, NilaiHuruf: &cGrade},
+			},
+		},
+	}
+	_, passedMap, _ := BuildFullIPSHistory(&model.Student{Semester: 3}, history, nil, nil)
+	passedSKS := CalcPassedSKS(history)
+	if passedSKS != 51 {
+		t.Fatalf("expected passedSKS=51 (excluding D), got %d", passedSKS)
+	}
+	if ok, _ := CheckCoursePrerequisite("50 SKS", passedMap, passedSKS); !ok {
+		t.Fatalf("expected 50 SKS prerequisite to pass with 51 passed SKS")
+	}
+	if ok, missing := CheckCoursePrerequisite("70 SKS", passedMap, passedSKS); ok || missing != "70 SKS" {
+		t.Fatalf("expected 70 SKS prerequisite to reject with 51 passed SKS, got ok=%v missing=%q", ok, missing)
+	}
+	if ok, _ := CheckCoursePrerequisite("IF2214", passedMap, passedSKS); ok {
+		t.Fatalf("expected IF2214 (grade D) NOT to satisfy prerequisite")
+	}
+}

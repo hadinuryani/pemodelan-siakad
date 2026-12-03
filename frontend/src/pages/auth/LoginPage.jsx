@@ -19,8 +19,8 @@ const ROLE_OPTIONS = [
   {
     id: 'mahasiswa',
     label: 'Mahasiswa',
-    placeholder: 'NIM Kampus (cth: 240411100135)',
-    defaultIdentifier: '240411100135',
+    placeholder: 'NIM Kampus (cth: 250411100001)',
+    defaultIdentifier: '250411100001',
     defaultPassword: 'password123',
     icon: <UsersIcon className="w-4 h-4" />,
     targetPath: '/mahasiswa',

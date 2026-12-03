@@ -304,14 +304,40 @@ export function canStudentModifyKrs(student, periode) {
   return { allowed: true };
 }
 
+export function calcStudentPassedSks(student) {
+  const seen = new Set();
+  let total = 0;
+  for (const entry of student?.ipsHistory || []) {
+    if (String(entry?.status || '').toUpperCase() === 'BERJALAN') continue;
+    for (const mk of entry?.mataKuliah || []) {
+      const grade = String(mk?.nilaiHuruf || '').trim().toUpperCase();
+      if (grade && grade !== 'D' && grade !== 'E') {
+        const key = String(mk?.kode || '').trim().toUpperCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          total += Number(mk?.sks || 0);
+        }
+      }
+    }
+  }
+  return total;
+}
+
 export function checkCoursePrerequisite(student, course) {
   const req = (course?.prasyarat || '').trim();
   if (!req || req === '-') {
     return { met: true, requiredText: null };
   }
   const passedUpper = new Set((student?.passedCourses || []).map((p) => p.toUpperCase()));
+  const totalPassedSks = calcStudentPassedSks(student);
   const parts = req.split(/[,;]/).map((s) => s.replace(/\s*\(.*\)$/, '').trim()).filter(Boolean);
-  const missing = parts.filter((code) => !passedUpper.has(code.toUpperCase()));
+  const missing = parts.filter((part) => {
+    const sksMatch = part.match(/^(\d+)\s*SKS$/i);
+    if (sksMatch) {
+      return totalPassedSks < parseInt(sksMatch[1], 10);
+    }
+    return !passedUpper.has(part.toUpperCase());
+  });
   return {
     met: missing.length === 0,
     requiredText: req,

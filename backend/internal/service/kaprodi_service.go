@@ -694,8 +694,9 @@ func (s *kaprodiService) ApproveNewClassProposal(ctx context.Context, courseID i
 		}
 
 		// Validasi 1: Prasyarat
-		_, passedMap, _ := BuildFullIPSHistory(st, pastGrades, existingItems, period)
-		if ok, missing := CheckCoursePrerequisite(course.Prasyarat, passedMap); !ok {
+		history, passedMap, _ := BuildFullIPSHistory(st, pastGrades, existingItems, period)
+		passedSKS := CalcPassedSKS(history)
+		if ok, missing := CheckCoursePrerequisite(course.Prasyarat, passedMap, passedSKS); !ok {
 			conflicts = append(conflicts, repository.ConflictSkipAction{
 				WaitingListID: wlID,
 				ConflictNote:  fmt.Sprintf("Prasyarat \"%s\" belum terpenuhi", missing),

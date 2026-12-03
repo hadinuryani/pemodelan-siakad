@@ -152,9 +152,10 @@ func (s *krsService) validateSelection(
 	if err != nil {
 		return err
 	}
-	_, passedMap, _ := BuildFullIPSHistory(student, pastGrades, existingItems, nil)
-	if ok, missing := CheckCoursePrerequisite(course.Prasyarat, passedMap); !ok {
-		return fmt.Errorf("prasyarat tidak terpenuhi: Anda belum lulus mata kuliah %s", missing)
+	history, passedMap, _ := BuildFullIPSHistory(student, pastGrades, existingItems, nil)
+	passedSKS := CalcPassedSKS(history)
+	if ok, missing := CheckCoursePrerequisite(course.Prasyarat, passedMap, passedSKS); !ok {
+		return fmt.Errorf("prasyarat tidak terpenuhi: Anda belum memenuhi syarat %s", missing)
 	}
 
 	// 3. Cek batas SKS maksimal

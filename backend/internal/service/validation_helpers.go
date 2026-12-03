@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/hadinuryani/pemodelan-siakad/internal/model"
@@ -15,14 +16,43 @@ func IsTimeOverlap(hariA, startA, endA, hariB, startB, endB string) bool {
 	return startA < endB && startB < endA
 }
 
-// CheckCoursePrerequisite memverifikasi apakah prasyarat mata kuliah telah diluluskan mahasiswa
-func CheckCoursePrerequisite(prasyarat string, passedMap map[string]bool) (bool, string) {
+// CalcPassedSKS menghitung total SKS mata kuliah yang sudah lulus (nilai selain D/E/kosong)
+func CalcPassedSKS(history []model.IPSHistoryEntry) int {
+	total := 0
+	seen := make(map[string]bool)
+	for _, entry := range history {
+		if strings.EqualFold(entry.Status, "BERJALAN") {
+			continue
+		}
+		for _, mk := range entry.MataKuliah {
+			grade := ""
+			if mk.NilaiHuruf != nil {
+				grade = strings.ToUpper(strings.TrimSpace(*mk.NilaiHuruf))
+			}
+			if grade != "" && grade != "D" && grade != "E" {
+				codeUpper := strings.ToUpper(strings.TrimSpace(mk.Kode))
+				if !seen[codeUpper] {
+					seen[codeUpper] = true
+					total += mk.SKS
+				}
+			}
+		}
+	}
+	return total
+}
+
+// CheckCoursePrerequisite memverifikasi apakah prasyarat mata kuliah (kode MK maupun minimal SKS) telah terpenuhi
+func CheckCoursePrerequisite(prasyarat string, passedMap map[string]bool, passedSKS ...int) (bool, string) {
 	req := strings.TrimSpace(prasyarat)
 	if req == "" || req == "-" {
 		return true, ""
 	}
+	totalSKS := 0
+	if len(passedSKS) > 0 {
+		totalSKS = passedSKS[0]
+	}
 
-	// Pisahkan jika prasyarat terdiri dari beberapa kode (misal "IF2211, IF2212" atau "IF2211 / IF2212")
+	// Pisahkan jika prasyarat terdiri dari beberapa kode (misal "IF2211, IF2212" atau "70 SKS")
 	parts := strings.FieldsFunc(req, func(r rune) bool {
 		return r == ',' || r == ';'
 	})
@@ -38,6 +68,15 @@ func CheckCoursePrerequisite(prasyarat string, passedMap map[string]bool) (bool,
 			clean = strings.TrimSpace(clean[:idx])
 		}
 		upper := strings.ToUpper(clean)
+		if strings.HasSuffix(upper, " SKS") {
+			numStr := strings.TrimSpace(strings.TrimSuffix(upper, " SKS"))
+			if minSKS, err := strconv.Atoi(numStr); err == nil {
+				if totalSKS < minSKS {
+					missing = append(missing, clean)
+				}
+				continue
+			}
+		}
 		if !passedMap[upper] {
 			missing = append(missing, clean)
 		}
