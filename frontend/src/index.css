@@ -1,0 +1,311 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&display=swap");
+@import "tailwindcss";
+
+@theme {
+  /* Colors */
+  --color-primary: #0878C9;
+  --color-secondary: #20B5A0;
+  --color-accent: #DDF7F0;
+  --color-background: #F4FAFD;
+  --color-text: #23364A;
+
+  /* Typography */
+  --font-inter: "Inter", sans-serif;
+  --font-jakarta: "Plus Jakarta Sans", sans-serif;
+  --font-sans: "Inter", sans-serif;
+  --font-heading: "Plus Jakarta Sans", sans-serif;
+}
+
+
+/* CSS Custom Properties (Standard Variables) */
+:root {
+  /* Primary — Medical Blue
+     Warna utama untuk tombol, link, heading penting, dan identitas brand. */
+  --color-primary: #0878C9;
+  --primary: #0878C9;
+
+  /* Secondary — Healthcare Teal
+     Untuk aksen logo, ikon layanan, ilustrasi, dan elemen pendukung. */
+  --color-secondary: #20B5A0;
+  --secondary: #20B5A0;
+
+  /* Accent — Soft Mint
+     Untuk latar kartu layanan, highlight, dan bagian website yang ingin terasa segar. */
+  --color-accent: #DDF7F0;
+  --accent: #DDF7F0;
+
+  /* Background — Ice White
+     Latar utama agar website terlihat bersih dan tidak terlalu menyilaukan. */
+  --color-background: #F4FAFD;
+  --background: #F4FAFD;
+
+  /* Text — Slate Navy
+     Untuk teks utama, judul, dan navigasi agar mudah dibaca. */
+  --color-text: #23364A;
+  --text: #23364A;
+
+  /* Typography */
+  /* Pilihan utama: Inter (dashboard, form pasien, tabel, teks informatif) */
+  --font-primary: "Inter", sans-serif;
+  --font-inter: "Inter", sans-serif;
+
+  /* Alternatif: Plus Jakarta Sans (headline landing page, brand identity) */
+  --font-heading: "Plus Jakarta Sans", sans-serif;
+  --font-jakarta: "Plus Jakarta Sans", sans-serif;
+}
+
+body {
+  font-family: var(--font-primary);
+  color: var(--color-text);
+  background-color: var(--color-background);
+}
+
+/* ==========================================================================
+   Sidebar Scoop Active Tab Inverted Curves (Jobie / Modern Admin Style)
+   ========================================================================== */
+.sidebar-scoop-active {
+  position: relative;
+  font-weight: 600;
+  transition: background-color 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+              color 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Mobile Drawer (< 1024px): Rounded pill bersih di dalam drawer tanpa scoop keluar */
+@media (max-width: 1023px) {
+  .sidebar-scoop-active {
+    background-color: #ffffff !important;
+    color: #0878C9 !important;
+    border-radius: 0.75rem !important; /* rounded-xl */
+  }
+}
+
+/* Desktop Sidebar (>= 1024px): Jobie Inverted Scoop Curve menyatu mulus dengan #F4FAFD */
+@media (min-width: 1024px) {
+  .sidebar-scoop-active {
+    background-color: #F4FAFD !important;
+    color: #0878C9 !important;
+    border-top-left-radius: 9999px !important;
+    border-bottom-left-radius: 9999px !important;
+    border-top-right-radius: 0px !important;
+    border-bottom-right-radius: 0px !important;
+  }
+
+  .sidebar-scoop-active::before,
+  .sidebar-scoop-active::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    width: 20px;
+    height: 20px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .sidebar-scoop-active::before {
+    top: -20px;
+    background: radial-gradient(circle at 0 0, transparent 20px, #F4FAFD 20.5px);
+  }
+
+  .sidebar-scoop-active::after {
+    bottom: -20px;
+    background: radial-gradient(circle at 0 100%, transparent 20px, #F4FAFD 20.5px);
+  }
+}
+
+@keyframes scoopFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Slide-over Drawer Animation */
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Micro-animations for feedback */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Skeleton Shimmer Wave Animation */
+@keyframes skeletonShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: #e2e8f0;
+}
+
+.skeleton-shimmer::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0,
+    rgba(255, 255, 255, 0.45) 25%,
+    rgba(255, 255, 255, 0.75) 50%,
+    rgba(255, 255, 255, 0.45) 75%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: skeletonShimmer 1.8s infinite cubic-bezier(0.4, 0, 0.2, 1);
+  content: '';
+}
+
+/* Dark mode skeleton for TV Display */
+.skeleton-shimmer-dark {
+  position: relative;
+  overflow: hidden;
+  background-color: #1e293b;
+}
+
+.skeleton-shimmer-dark::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0,
+    rgba(255, 255, 255, 0.08) 25%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.08) 75%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: skeletonShimmer 1.8s infinite cubic-bezier(0.4, 0, 0.2, 1);
+  content: '';
+}
+
+/* TV Display Marquee / Ticker Animation */
+@keyframes marquee {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: marquee 38s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* ==========================================================================
+   Medical ECG Pulse Line Animation (404 Page)
+   ========================================================================== */
+
+@keyframes ecgLine {
+  0% {
+    stroke-dashoffset: 800;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-ecg-line {
+  stroke-dasharray: 800;
+  stroke-dashoffset: 800;
+  animation: ecgLine 2.8s linear infinite;
+}
+
+
+/* ==========================================================================
+   Modern Minimalist Scrollbar & Utilities
+   ========================================================================== */
+
+/* Utility untuk menyembunyikan scrollbar sepenuhnya (tetap dapat di-scroll secara halus) */
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+}
+.no-scrollbar {
+  -ms-overflow-style: none !important; /* IE dan Edge */
+  scrollbar-width: none !important; /* Firefox */
+}
+
+/* Custom scrollbar global modern super tipis (4px) selaras warna Medical Blue (#0878C9) */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #0878C9;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+/* ==========================================================================
+   Slide-over Drawer Animation
+   ========================================================================== */
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+
+

@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS student_grades (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    semester INT NOT NULL,
+    tahun_akademik VARCHAR(30) NOT NULL,
+    kode_mk VARCHAR(20) NOT NULL,
+    nama_mk VARCHAR(150) NOT NULL,
+    sks INT NOT NULL,
+    nilai_huruf VARCHAR(5) NOT NULL DEFAULT '',
+    bobot DECIMAL(3, 2) NOT NULL DEFAULT 0.00,
+    status ENUM('SELESAI', 'BERJALAN') NOT NULL DEFAULT 'SELESAI',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_grades_student FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

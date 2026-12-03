@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS classes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    period_id INT NOT NULL,
+    course_id INT NOT NULL,
+    nama_kelas VARCHAR(5) NOT NULL,
+    kuota INT NOT NULL DEFAULT 40,
+    terisi INT NOT NULL DEFAULT 0,
+    hari ENUM('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu') NOT NULL,
+    jam_mulai TIME NOT NULL,
+    jam_selesai TIME NOT NULL,
+    ruang_id INT NULL,
+    pjmk_id INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_classes_period FOREIGN KEY (period_id) REFERENCES academic_periods(id) ON DELETE CASCADE,
+    CONSTRAINT fk_classes_course FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+    CONSTRAINT fk_classes_ruang FOREIGN KEY (ruang_id) REFERENCES classrooms(id) ON DELETE SET NULL,
+    CONSTRAINT fk_classes_pjmk FOREIGN KEY (pjmk_id) REFERENCES lecturers(id) ON DELETE SET NULL,
+    CONSTRAINT uq_class_per_course UNIQUE (period_id, course_id, nama_kelas)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

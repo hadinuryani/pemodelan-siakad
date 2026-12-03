@@ -1,0 +1,85 @@
+@startuml
+title UML Use Case Diagram - SIAKAD KRS & KPRS UTM (Model To-Be)
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam nodesep 16
+skinparam ranksep 52
+
+actor "Mahasiswa" as Mhs
+actor "Dosen Pembimbing\nAkademik (DPA)" as DPA
+actor "Koordinator Program\nStudi (Kaprodi)" as Kaprodi
+
+' Kaprodi mewarisi hak akses DPA
+DPA <|-- Kaprodi
+
+rectangle "<<system>> SIAKAD KRS & KPRS UTM (Model To-Be)" {
+  usecase "Masuk ke Portal SIAKAD\n(Login & Verifikasi Peran)" as Login
+  usecase "Tinjau Katalog Jadwal\n& Prasyarat (Pra-KRS)" as Katalog
+  usecase "Kelola Reservasi Bimbingan PA\n(Nonaktif saat KRS Sah/Tutup)" as Reservasi
+  usecase "Kelola Pengisian KRS / KPRS\n(Tambah, Tukar, Drop MK)" as IsiKRS
+  usecase "Validasi Akademik Real-Time\n& Cek Kuota Kelas" as ValRealtime
+  usecase "Daftar Antrean Kuota\n(Waiting List FIFO)" as Antrean
+  usecase "Kelola Tab Antrean\n(Batal Antrean / MK Alternatif)" as TabAntrean
+  usecase "Ajukan Rencana Studi ke DPA\n(Submit KRS / KPRS)" as AjukanKRS
+  usecase "Cetak / Unduh Dokumen\nKRS Sah Digital" as CetakKRS
+  usecase "Revisi KPRS\n(Tanpa Perwalian Ulang)" as RevisiKPRS
+  usecase "Ajukan Validasi Susulan\n+ Alasan (Pasca-KPRS)" as SusulanMhs
+
+  usecase "Kelola Jadwal Bimbingan PA\n(Tatap Muka & Daring)" as JadwalPA
+  usecase "Pantau Progres & Status\nKRS Mahasiswa Bimbingan" as PantauMhs
+  usecase "Evaluasi & Validasi\nPengajuan KRS Mahasiswa" as EvalKRS
+  usecase "Evaluasi Akademik\n& Riwayat IPS" as EvalIPS
+  usecase "Kembalikan Berkas\nCatatan Revisi per MK" as RevisiBerkas
+  usecase "Sahkan Pengajuan KRS\nMahasiswa" as SahkanKRS
+  usecase "Terbitkan Nomor &\nDokumen KRS Sah Digital" as TerbitSah
+
+  usecase "Proses Pengesahan Susulan\nKaprodi (Pasca-KPRS)" as SahSusulan
+  usecase "Tinjau Antrean & Putuskan\nKelas Baru (Setuju / Tolak)" as PutusAntrean
+  usecase "Auto-Enroll FIFO\n& Revalidasi KRS Sah" as AutoFIFO
+  usecase "Kelola Periode Akademik\n(Aktif / Tutup / Buka Kembali)" as KelolaPeriode
+  usecase "Eskalasi / Pemulihan\nOtomatis & Catat Audit" as AuditPeriode
+  usecase "Kelola MK, Kuota, Rombel\n& Plotting Dosen-Ruang" as KelolaMK
+  usecase "Validasi Anti-Bentrok\n& Auto-Plot Rombel" as AutoPlot
+}
+
+' Asosiasi Mahasiswa
+Mhs -- Login
+Mhs -- Katalog
+Mhs -- Reservasi
+Mhs -- IsiKRS
+Mhs -- AjukanKRS
+Mhs -- CetakKRS
+Mhs -- SusulanMhs
+
+' Asosiasi DPA
+DPA -- Login
+DPA -- JadwalPA
+DPA -- PantauMhs
+DPA -- EvalKRS
+
+' Asosiasi Kaprodi
+Kaprodi -- SahSusulan
+Kaprodi -- PutusAntrean
+Kaprodi -- KelolaPeriode
+Kaprodi -- KelolaMK
+
+' Relasi <<include>>
+IsiKRS ..> ValRealtime : <<include>>
+AjukanKRS ..> EvalIPS : <<include>>
+PantauMhs ..> EvalIPS : <<include>>
+EvalKRS ..> EvalIPS : <<include>>
+SahkanKRS ..> TerbitSah : <<include>>
+SahSusulan ..> TerbitSah : <<include>>
+PutusAntrean ..> AutoFIFO : <<include>>\n[jika disetujui]
+KelolaPeriode ..> AuditPeriode : <<include>>
+KelolaMK ..> AutoPlot : <<include>>
+
+' Relasi <<extend>>
+IsiKRS <.. Antrean : <<extend>>\n[kuota kelas penuh]
+Antrean <.. TabAntrean : <<extend>>\n[batal / kelas ditolak]
+CetakKRS <.. RevisiKPRS : <<extend>>\n[KRS Sah & masa KPRS aktif]
+EvalKRS <.. RevisiBerkas : <<extend>>\n[perlu perbaikan MK]
+EvalKRS <.. SahkanKRS : <<extend>>\n[disetujui DPA]
+@enduml
