@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button, Badge } from '../../components/ui';
 import BypassRequestModal from '../../components/mahasiswa/BypassRequestModal';
+import KprsPermissionModal from '../../components/mahasiswa/KprsPermissionModal';
 import {
   CheckCircleIcon,
   PrinterIcon,
@@ -31,6 +32,9 @@ export default function DokumenKrsSahPage() {
   const [isBypassModalOpen, setIsBypassModalOpen] = useState(false);
   const [bypassReason, setBypassReason] = useState('');
   const [bypassError, setBypassError] = useState('');
+  const [isKprsPermModalOpen, setIsKprsPermModalOpen] = useState(false);
+  const [kprsPermReason, setKprsPermReason] = useState('');
+  const [kprsPermError, setKprsPermError] = useState('');
 
   const loadData = useCallback(async () => {
     try {
@@ -62,8 +66,35 @@ export default function DokumenKrsSahPage() {
   const isPeriodeBelumDibuka = periode.status === 'BELUM_DIBUKA';
   const isPeriodeClosed = periode.status === 'DITUTUP';
   const canRevisiKprs = isSah && periode.status === 'AKTIF' && periode.fase === 'KPRS';
+  const isKprsPermGranted = canRevisiKprs && student.kprsIzinStatus === 'DIIZINKAN';
+  const isKprsPermPending = canRevisiKprs && student.kprsIzinStatus === 'MENUNGGU_IZIN';
   const selected = student.selectedClasses || [];
   const totalSks = selected.reduce((s, m) => s + m.sks, 0);
+
+  const handleOpenKprsPermModal = () => {
+    setKprsPermReason('');
+    setKprsPermError('');
+    setIsKprsPermModalOpen(true);
+  };
+
+  const handleSubmitKprsPermission = async (e) => {
+    if (e) e.preventDefault();
+    if (!kprsPermReason.trim()) {
+      setKprsPermError('Tuliskan alasan permohonan perubahan KPRS agar DPA dapat mempertimbangkan.');
+      return;
+    }
+    setSubmitting(true);
+    setKprsPermError('');
+    try {
+      await krsApi.requestKprsPermission(kprsPermReason.trim());
+      setIsKprsPermModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setKprsPermError(err.message || 'Gagal mengajukan izin KPRS');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleOpenBypassModal = () => {
     setBypassError('');
@@ -136,26 +167,75 @@ export default function DokumenKrsSahPage() {
             </Button>
 
             {canRevisiKprs && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate('/mahasiswa/krs')}
-                className="font-bold text-[#0878C9] border-[#0878C9]/40 hover:bg-blue-50"
-                title="Ubah MK di masa KPRS; otomatis membutuhkan validasi ulang DPA tanpa perwalian ulang"
-              >
-                <EditIcon className="w-4 h-4 mr-1.5" />
-                <span>Revisi KPRS</span>
-              </Button>
+              isKprsPermGranted ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate('/mahasiswa/krs')}
+                  className="font-bold text-[#0878C9] border-[#0878C9]/40 hover:bg-blue-50"
+                  title="Izin KPRS telah disetujui DPA; ubah pilihan mata kuliah Anda"
+                >
+                  <EditIcon className="w-4 h-4 mr-1.5" />
+                  <span>Lakukan Revisi KPRS</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isKprsPermPending}
+                  onClick={handleOpenKprsPermModal}
+                  className="font-bold text-[#0878C9] border-[#0878C9]/40 hover:bg-blue-50"
+                  title="Sebelum mengubah MK di masa KPRS, wajib meminta izin terlebih dahulu kepada Dosen Pembimbing"
+                >
+                  <EditIcon className="w-4 h-4 mr-1.5" />
+                  <span>
+                    {isKprsPermPending
+                      ? 'Menunggu Izin KPRS DPA'
+                      : student.kprsIzinStatus === 'DITOLAK'
+                      ? 'Ajukan Ulang Izin KPRS'
+                      : 'Ajukan Izin KPRS'}
+                  </span>
+                </Button>
+              )
             )}
           </div>
         )}
       </div>
 
       {canRevisiKprs && (
-        <div className="print:hidden bg-blue-50/70 border border-blue-200/80 rounded-2xl px-4 py-3 text-xs text-[#23364A] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div
+          className={`print:hidden border rounded-2xl px-4 py-3 text-xs text-[#23364A] flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            student.kprsIzinStatus === 'DITOLAK'
+              ? 'bg-rose-50/80 border-rose-200'
+              : isKprsPermGranted
+              ? 'bg-[#DDF7F0]/60 border-[#20B5A0]/40'
+              : 'bg-blue-50/70 border-blue-200/80'
+          }`}
+        >
           <span>
-            <strong>Masa KPRS Aktif:</strong> Anda dapat langsung mencetak KRS Sah, atau klik{' '}
-            <strong className="text-[#0878C9]">Revisi KPRS</strong> untuk menambah/menukar/menghapus MK. Jika direvisi, Dosen Wali otomatis memvalidasi ulang tanpa perlu perwalian ulang.
+            {isKprsPermGranted ? (
+              <>
+                <strong>Izin KPRS Disetujui ({student.dpa}):</strong>{' '}
+                {student.kprsIzinCatatan || 'Silakan klik '}
+                <strong className="text-[#0878C9]">Lakukan Revisi KPRS</strong> untuk mengubah MK lalu ajukan validasi ulang ke DPA.
+              </>
+            ) : isKprsPermPending ? (
+              <>
+                <strong>Menunggu Persetujuan Izin KPRS:</strong> Permohonan izin Anda telah dikirim ke{' '}
+                <strong>{student.dpa}</strong> dengan alasan &ldquo;{student.kprsIzinAlasan}&rdquo;.
+              </>
+            ) : student.kprsIzinStatus === 'DITOLAK' ? (
+              <>
+                <strong className="text-rose-700">Izin KPRS Ditolak ({student.dpa}):</strong>{' '}
+                {student.kprsIzinCatatan || 'Perubahan belum diizinkan.'} KRS Anda tetap sah.
+              </>
+            ) : (
+              <>
+                <strong>Masa KPRS Aktif:</strong> Anda dapat langsung mencetak KRS Sah, atau klik{' '}
+                <strong className="text-[#0878C9]">Ajukan Izin KPRS</strong> terlebih dahulu kepada{' '}
+                <strong>{student.dpa}</strong> sebelum diizinkan menambah/menukar/menghapus MK.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -350,6 +430,20 @@ export default function DokumenKrsSahPage() {
         onSubmit={handleRequestBypass}
         isSubmitting={submitting}
         error={bypassError}
+      />
+
+      <KprsPermissionModal
+        isOpen={isKprsPermModalOpen}
+        onClose={() => setIsKprsPermModalOpen(false)}
+        reason={kprsPermReason}
+        onReasonChange={(val) => {
+          setKprsPermReason(val);
+          if (kprsPermError) setKprsPermError('');
+        }}
+        onSubmit={handleSubmitKprsPermission}
+        dpaName={student.dpa}
+        isSubmitting={submitting}
+        error={kprsPermError}
       />
     </div>
   );

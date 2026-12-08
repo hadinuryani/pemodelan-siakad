@@ -258,11 +258,15 @@ export default function MonitoringMahasiswaBimbinganPage() {
                   const totalSks = s.totalSks ?? (s.selectedClasses || []).reduce((acc, m) => acc + m.sks, 0);
                   const statusProps = getStatusBadgeProps(s.statusKrs);
                   const noteText =
-                    s.jalurPengesahan ||
-                    s.catatanRevisi ||
-                    s.alasanEscalation ||
-                    s.alasanBimbingan ||
-                    'Pengisian Draft KRS';
+                    s.kprsIzinStatus === 'MENUNGGU_IZIN'
+                      ? `Permohonan Izin KPRS: ${s.kprsIzinAlasan}`
+                      : s.kprsIzinStatus === 'DIIZINKAN'
+                      ? `Izin KPRS Diberikan: ${s.kprsIzinCatatan || 'Menunggu perubahan KPRS mahasiswa'}`
+                      : s.jalurPengesahan ||
+                        s.catatanRevisi ||
+                        s.alasanEscalation ||
+                        s.alasanBimbingan ||
+                        'Pengisian Draft KRS';
 
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
@@ -311,10 +315,15 @@ export default function MonitoringMahasiswaBimbinganPage() {
                         </p>
                       </td>
 
-                      <td className="py-4 px-4 text-center whitespace-nowrap">
+                      <td className="py-4 px-4 text-center whitespace-nowrap space-y-1">
                         <Badge variant={statusProps.variant} size="xs">
                           {statusProps.label}
                         </Badge>
+                        {s.kprsIzinStatus === 'MENUNGGU_IZIN' && (
+                          <div>
+                            <Badge variant="warning" size="xs">Minta Izin KPRS</Badge>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-4 px-5 text-right whitespace-nowrap">

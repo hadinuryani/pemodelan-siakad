@@ -137,6 +137,11 @@ type RequestKaprodiRequest struct {
 	Reason string `json:"reason"`
 }
 
+// RequestKPRSPermissionRequest adalah payload saat mahasiswa mengajukan izin perubahan KRS (KPRS) ke DPA
+type RequestKPRSPermissionRequest struct {
+	Reason string `json:"reason"`
+}
+
 // KRSDraftResponse adalah respon lengkap untuk draft & dokumen KRS mahasiswa
 type KRSDraftResponse struct {
 	Periode       *AcademicPeriod     `json:"periode"`

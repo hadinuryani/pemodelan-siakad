@@ -56,6 +56,7 @@ import {
   mapPeriodFromApi,
   findClassScheduleConflict,
   findFirstAvailableScheduleSlot,
+  validateQuotaAgainstClassroom,
 } from '../../utils/academicHelpers';
 
 export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' }) {
@@ -589,6 +590,11 @@ export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' })
 
     const simulatedRosters = [...allClassRosters];
     for (const r of formData.rombelConfigs) {
+      const quotaCheck = validateQuotaAgainstClassroom(formData.kuotaPerKelas, r.ruangId, classrooms);
+      if (!quotaCheck.valid) {
+        setAddCourseError(`Kelas ${r.nama}: ${quotaCheck.message}`);
+        return;
+      }
       const clash = findClassScheduleConflict(
         simulatedRosters,
         {
@@ -771,6 +777,12 @@ export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' })
     }
 
     const selectedRoomId = Number(classEditForm.ruangId);
+
+    const quotaCheck = validateQuotaAgainstClassroom(newQuota, selectedRoomId, classrooms);
+    if (!quotaCheck.valid) {
+      setStudioError(quotaCheck.message);
+      return;
+    }
 
     const clash = findClassScheduleConflict(
       allClassRosters,
@@ -1965,6 +1977,12 @@ export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' })
 
                 // Live collision check for current form input
                 const selectedRoomId = Number(classEditForm.ruangId);
+
+    const quotaCheck = validateQuotaAgainstClassroom(newQuota, selectedRoomId, classrooms);
+    if (!quotaCheck.valid) {
+      setStudioError(quotaCheck.message);
+      return;
+    }
                 const selectedRoomName =
                   classrooms.find((rm) => rm.id === selectedRoomId)?.nama || 'Ruangan Terpilih';
                 const currentBentrok = allClassRosters.find(
@@ -2030,7 +2048,15 @@ export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' })
                       {/* Input Stepper Kuota Langsung */}
                       <div className="flex items-center justify-between gap-3 pt-1">
                         <label className="text-xs font-bold text-slate-700">
-                          Batas Kuota Kursi:
+                          Batas Kuota Kursi (Maks{' '}
+                          {
+                            validateQuotaAgainstClassroom(
+                              classEditForm.kuota,
+                              classEditForm.ruangId,
+                              classrooms
+                            ).maxQuota
+                          }
+                          ):
                         </label>
                         <div className="flex items-center gap-1.5">
                           <button
@@ -2047,7 +2073,13 @@ export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' })
                           <input
                             type="number"
                             min={currentKelas.terisi}
-                            max={100}
+                            max={
+                              validateQuotaAgainstClassroom(
+                                classEditForm.kuota,
+                                classEditForm.ruangId,
+                                classrooms
+                              ).maxQuota
+                            }
                             value={classEditForm.kuota}
                             onChange={(e) => setClassEditForm({ ...classEditForm, kuota: e.target.value })}
                             className="w-20 px-2 py-1.5 text-sm font-bold text-center bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#0878C9]/30"
@@ -2055,7 +2087,12 @@ export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' })
                           <button
                             type="button"
                             onClick={() => {
-                              const nextVal = Number(classEditForm.kuota) + 5;
+                              const maxRoom = validateQuotaAgainstClassroom(
+                                classEditForm.kuota,
+                                classEditForm.ruangId,
+                                classrooms
+                              ).maxQuota;
+                              const nextVal = Math.min(maxRoom, Number(classEditForm.kuota) + 5);
                               setClassEditForm({ ...classEditForm, kuota: nextVal });
                             }}
                             className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 flex items-center justify-center cursor-pointer text-xs"
@@ -2402,11 +2439,14 @@ export default function PenetapanMatakuliahKuotaPage({ initialTab = 'KATALOG' })
                   <input
                     type="number"
                     min={10}
+                    max={50}
                     value={formData.kuotaPerKelas}
                     onChange={(e) => setFormData({ ...formData, kuotaPerKelas: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-bold"
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">Standar kapasitas prodi: 40 kursi.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Standar prodi: 40 kursi (batas kapasitas ruang hingga 50 kursi).
+                  </p>
                 </div>
               </div>
             </div>

@@ -76,6 +76,14 @@ export default function DosenDashboard() {
     [prioritizedStudents]
   );
 
+  const kprsPermissionList = useMemo(
+    () =>
+      prioritizedStudents.filter(
+        (r) => r.statusKrs === 'KRS_SAH' && r.kprsIzinStatus === 'MENUNGGU_IZIN'
+      ),
+    [prioritizedStudents]
+  );
+
   if (loading || !periode) {
     return (
       <div className="space-y-6 animate-pulse">
@@ -185,33 +193,63 @@ export default function DosenDashboard() {
           </Button>
         </div>
       ) : (
-        pendingList.length > 0 && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 border-l-4 border-l-[#0878C9] p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0878C9] flex items-center justify-center shrink-0">
-                <ClipboardCheckIcon className="w-5 h-5" />
+        <>
+          {kprsPermissionList.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 border-l-4 border-l-[#20B5A0] p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#DDF7F0] text-[#178b7b] flex items-center justify-center shrink-0">
+                  <ClipboardCheckIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-heading font-bold text-[#23364A] text-sm">
+                    {kprsPermissionList.length} Permohonan Izin KPRS Menunggu Persetujuan Anda
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    Mahasiswa yang sudah berstatus KRS Sah memerlukan persetujuan izin dari Anda sebelum dapat mengubah MK pada masa KPRS.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="font-heading font-bold text-[#23364A] text-sm">
-                  {pendingList.length} Pengajuan Perwalian KRS Menunggu Validasi Anda
-                </h2>
-                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                  Selesaikan validasi sebelum masa KRS &amp; KPRS berakhir (<strong className="text-[#0878C9]">{periode.tanggalSelesai}</strong>). Jika melewati masa KPRS tanpa validasi, mahasiswa tidak dapat melakukan absensi kelas dan hak validasi berpindah ke Kaprodi.
-                </p>
-              </div>
-            </div>
 
-            <Button
-              variant="primary"
-              size="sm"
-              className="shrink-0 font-bold self-start sm:self-auto"
-              onClick={() => navigate('/dosen/approval-krs')}
-            >
-              <span>Evaluasi Sekarang</span>
-              <ArrowRightIcon className="w-3.5 h-3.5" />
-            </Button>
-          </div>
-        )
+              <Button
+                variant="primary"
+                size="sm"
+                className="shrink-0 font-bold self-start sm:self-auto"
+                onClick={() => navigate('/dosen/approval-krs?tab=IZIN_KPRS')}
+              >
+                <span>Putuskan Izin KPRS</span>
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          )}
+
+          {pendingList.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 border-l-4 border-l-[#0878C9] p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0878C9] flex items-center justify-center shrink-0">
+                  <ClipboardCheckIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-heading font-bold text-[#23364A] text-sm">
+                    {pendingList.length} Pengajuan Perwalian KRS Menunggu Validasi Anda
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    Selesaikan validasi sebelum masa KRS &amp; KPRS berakhir (<strong className="text-[#0878C9]">{periode.tanggalSelesai}</strong>). Jika melewati masa KPRS tanpa validasi, mahasiswa tidak dapat melakukan absensi kelas dan hak validasi berpindah ke Kaprodi.
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                variant="primary"
+                size="sm"
+                className="shrink-0 font-bold self-start sm:self-auto"
+                onClick={() => navigate('/dosen/approval-krs')}
+              >
+                <span>Evaluasi Sekarang</span>
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

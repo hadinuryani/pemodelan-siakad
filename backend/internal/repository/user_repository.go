@@ -44,6 +44,8 @@ const studentSelectColumns = `
 		COALESCE(s.catatan_revisi, ''), COALESCE(s.revisi_courses, ''),
 		COALESCE(s.alasan_bimbingan, ''), COALESCE(s.alasan_escalation, ''),
 		COALESCE(s.krs_number, ''),
+		COALESCE(s.kprs_izin_status, 'NONE'), COALESCE(s.kprs_izin_alasan, ''),
+		COALESCE(s.kprs_izin_catatan, ''), s.kprs_izin_waktu,
 		s.created_at, s.updated_at
 	FROM students s
 	LEFT JOIN lecturers l ON s.dpa_id = l.id
@@ -64,6 +66,8 @@ func scanStudent(scanner rowScanner) (*model.Student, error) {
 		&s.CatatanRevisi, &revisiCoursesRaw,
 		&s.AlasanBimbingan, &s.AlasanEscalation,
 		&s.KRSNumber,
+		&s.KPRSIzinStatus, &s.KPRSIzinAlasan,
+		&s.KPRSIzinCatatan, &s.KPRSIzinWaktu,
 		&s.CreatedAt, &s.UpdatedAt,
 	)
 	if err != nil {

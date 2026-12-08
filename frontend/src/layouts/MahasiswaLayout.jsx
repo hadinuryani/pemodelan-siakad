@@ -96,6 +96,33 @@ export default function MahasiswaLayout({
         desc: `Disahkan via ${student.jalurPengesahan}. Diizinkan absensi & masuk kelas.`,
         path: '/mahasiswa/dokumen-krs',
       });
+      if (periode.status === 'AKTIF' && periode.fase === 'KPRS') {
+        if (student.kprsIzinStatus === 'MENUNGGU_IZIN') {
+          notifications.push({
+            id: 'n-kprs-wait',
+            type: 'info',
+            title: 'Menunggu Persetujuan Izin KPRS',
+            desc: 'Permohonan izin KPRS Anda sedang ditinjau Dosen Pembimbing.',
+            path: '/mahasiswa/krs',
+          });
+        } else if (student.kprsIzinStatus === 'DIIZINKAN') {
+          notifications.push({
+            id: 'n-kprs-ok',
+            type: 'success',
+            title: 'Izin Perubahan KPRS Disetujui DPA',
+            desc: student.kprsIzinCatatan || 'Akses ubah/tambah/tukar MK saat KPRS kini terbuka.',
+            path: '/mahasiswa/krs',
+          });
+        } else if (student.kprsIzinStatus === 'DITOLAK') {
+          notifications.push({
+            id: 'n-kprs-no',
+            type: 'danger',
+            title: 'Permohonan Izin KPRS Ditolak DPA',
+            desc: student.kprsIzinCatatan || 'Periksa catatan DPA sebelum mengajukan ulang.',
+            path: '/mahasiswa/krs',
+          });
+        }
+      }
     }
     const autoEnrolled = (student.waitingList || []).filter((w) => w.status === 'TERDAFTAR_OTOMATIS');
     if (autoEnrolled.length > 0) {

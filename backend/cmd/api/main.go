@@ -80,6 +80,7 @@ func main() {
 	mux.Handle("DELETE /api/krs/waiting-list/{id}", guard(mahasiswaOnly, krsHandler.RemoveWaitingList))
 	mux.Handle("POST /api/krs/submit", guard(mahasiswaOnly, krsHandler.SubmitKRS))
 	mux.Handle("POST /api/krs/request-kaprodi", guard(mahasiswaOnly, krsHandler.RequestKaprodiBypass))
+	mux.Handle("POST /api/krs/kprs-permission", guard(mahasiswaOnly, krsHandler.RequestKPRSPermission))
 
 	mux.Handle("GET /api/mahasiswa/bimbingan", guard(mahasiswaOnly, bimbinganHandler.GetStudentSchedules))
 	mux.Handle("POST /api/mahasiswa/bimbingan/{id}/book", guard(mahasiswaOnly, bimbinganHandler.BookSlot))
@@ -89,6 +90,7 @@ func main() {
 	mux.Handle("GET /api/dosen/students", guard(dosenOnly, dosenHandler.GetAdvisees))
 	mux.Handle("POST /api/dosen/krs/{id}/approve", guard(dosenOnly, dosenHandler.ApproveStudentKRS))
 	mux.Handle("POST /api/dosen/krs/{id}/revision", guard(dosenOnly, dosenHandler.RequestRevision))
+	mux.Handle("POST /api/dosen/krs/{id}/kprs-permission", guard(dosenOnly, dosenHandler.DecideKPRSPermission))
 	mux.Handle("GET /api/dosen/bimbingan", guard(dosenOnly, bimbinganHandler.GetLecturerSchedules))
 	mux.Handle("POST /api/dosen/bimbingan", guard(dosenOnly, bimbinganHandler.CreateSchedule))
 	mux.Handle("PUT /api/dosen/bimbingan/{id}", guard(dosenOnly, bimbinganHandler.UpdateSchedule))

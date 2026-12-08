@@ -39,6 +39,10 @@ type Student struct {
 	AlasanBimbingan  string     `json:"alasan_bimbingan,omitempty"`
 	AlasanEscalation string     `json:"alasan_escalation,omitempty"`
 	KRSNumber        string     `json:"krs_number,omitempty"`
+	KPRSIzinStatus   string     `json:"kprs_izin_status"`
+	KPRSIzinAlasan   string     `json:"kprs_izin_alasan,omitempty"`
+	KPRSIzinCatatan  string     `json:"kprs_izin_catatan,omitempty"`
+	KPRSIzinWaktu    *time.Time `json:"kprs_izin_waktu,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }

@@ -74,6 +74,13 @@ func (s *kaprodiService) buildProposals(ctx context.Context, courses []model.Cou
 		return nil, err
 	}
 
+	roomCapMap := make(map[int]int)
+	if rooms, err := s.userRepo.GetAllClassrooms(ctx); err == nil {
+		for _, rm := range rooms {
+			roomCapMap[rm.ID] = rm.Kapasitas
+		}
+	}
+
 	proposals := make([]model.WaitingListProposal, 0)
 	for _, c := range courses {
 		if c.StatusPenawaran != "DITAWARKAN" || c.TotalAntrean <= 0 {
@@ -87,6 +94,7 @@ func (s *kaprodiService) buildProposals(ctx context.Context, courses []model.Cou
 
 		kelasAsal := make([]string, 0, len(c.Classes))
 		kapasitasBaru := 40
+		maxKapasitasBaru := maxFallbackClassQuota
 		var defaultPJMKID, defaultRuangID *int
 		defaultPJMK := "Belum Ditetapkan"
 		defaultRuang := "Belum Ditetapkan"
@@ -107,6 +115,14 @@ func (s *kaprodiService) buildProposals(ctx context.Context, courses []model.Cou
 				defaultRuang = cl.NamaRuang
 			}
 		}
+		if defaultRuangID != nil {
+			if capVal, ok := roomCapMap[*defaultRuangID]; ok && capVal > 0 {
+				maxKapasitasBaru = capVal
+			}
+		}
+		if kapasitasBaru > maxKapasitasBaru {
+			kapasitasBaru = maxKapasitasBaru
+		}
 
 		waiters := waitingMap[c.ID]
 		if waiters == nil {
@@ -114,24 +130,25 @@ func (s *kaprodiService) buildProposals(ctx context.Context, courses []model.Cou
 		}
 
 		proposals = append(proposals, model.WaitingListProposal{
-			ID:              fmt.Sprintf("PROP-%d", c.ID),
-			CourseID:        c.ID,
-			KodeMK:          c.Kode,
-			NamaMK:          c.Nama,
-			SKS:             c.SKS,
-			Semester:        c.Semester,
-			KelasAsal:       kelasAsal,
-			JumlahAntrean:   c.TotalAntrean,
-			AmbangBatas:     c.MinAntreanBaru,
-			StatusCukup:     c.TotalAntrean >= c.MinAntreanBaru,
-			UsulanKelas:     "Kelas " + nextLetter,
-			ClassLetter:     nextLetter,
-			KapasitasBaru:   kapasitasBaru,
-			DefaultPJMKID:   defaultPJMKID,
-			DefaultPJMK:     defaultPJMK,
-			DefaultRuangID:  defaultRuangID,
-			DefaultRuang:    defaultRuang,
-			WaitingStudents: waiters,
+			ID:               fmt.Sprintf("PROP-%d", c.ID),
+			CourseID:         c.ID,
+			KodeMK:           c.Kode,
+			NamaMK:           c.Nama,
+			SKS:              c.SKS,
+			Semester:         c.Semester,
+			KelasAsal:        kelasAsal,
+			JumlahAntrean:    c.TotalAntrean,
+			AmbangBatas:      c.MinAntreanBaru,
+			StatusCukup:      c.TotalAntrean >= c.MinAntreanBaru,
+			UsulanKelas:      "Kelas " + nextLetter,
+			ClassLetter:      nextLetter,
+			KapasitasBaru:    kapasitasBaru,
+			MaxKapasitasBaru: maxKapasitasBaru,
+			DefaultPJMKID:    defaultPJMKID,
+			DefaultPJMK:      defaultPJMK,
+			DefaultRuangID:   defaultRuangID,
+			DefaultRuang:     defaultRuang,
+			WaitingStudents:  waiters,
 		})
 	}
 
@@ -406,6 +423,15 @@ func (s *kaprodiService) CreateCourse(ctx context.Context, req model.CreateCours
 					PJMKID:     pID,
 					Label:      fmt.Sprintf("%s Kelas %s", strings.ToUpper(strings.TrimSpace(req.Kode)), lbl),
 				})
+				q := rc.Kuota
+				if q <= 0 {
+					q = req.KuotaPerKelas
+				}
+				if q > 0 {
+					if _, err := s.validateQuotaAgainstRoom(ctx, rID, q, "rombel mata kuliah baru"); err != nil {
+						return nil, err
+					}
+				}
 			}
 		} else if req.JumlahKelas <= 1 {
 			cands = append(cands, scheduleSlotCandidate{
@@ -416,6 +442,11 @@ func (s *kaprodiService) CreateCourse(ctx context.Context, req model.CreateCours
 				PJMKID:     req.PJMKID,
 				Label:      fmt.Sprintf("%s Kelas A", strings.ToUpper(strings.TrimSpace(req.Kode))),
 			})
+			if req.KuotaPerKelas > 0 {
+				if _, err := s.validateQuotaAgainstRoom(ctx, req.RuangID, req.KuotaPerKelas, "rombel mata kuliah baru"); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if err := s.validateScheduleCandidates(ctx, period.ID, 0, cands); err != nil {
 			return nil, err
@@ -488,6 +519,9 @@ func (s *kaprodiService) AddClassToCourse(ctx context.Context, courseID int, req
 	if req.Kuota <= 0 {
 		req.Kuota = 40
 	}
+	if _, err := s.validateQuotaAgainstRoom(ctx, req.RuangID, req.Kuota, "rombel baru"); err != nil {
+		return err
+	}
 	if req.Hari == "" {
 		req.Hari = "Kamis"
 	}
@@ -528,8 +562,12 @@ func (s *kaprodiService) UpdateClassPlotting(ctx context.Context, classID int, r
 		return errors.New("rombel kelas tidak ditemukan")
 	}
 
-	if req.Kuota != nil && *req.Kuota < existing.Terisi {
-		return fmt.Errorf("kapasitas kuota (%d) tidak boleh lebih kecil dari jumlah mahasiswa terdaftar (%d)", *req.Kuota, existing.Terisi)
+	targetQuota := existing.Kuota
+	if req.Kuota != nil {
+		targetQuota = *req.Kuota
+		if targetQuota < existing.Terisi {
+			return fmt.Errorf("kapasitas kuota (%d) tidak boleh lebih kecil dari jumlah mahasiswa terdaftar (%d)", targetQuota, existing.Terisi)
+		}
 	}
 
 	hari := existing.Hari
@@ -552,6 +590,11 @@ func (s *kaprodiService) UpdateClassPlotting(ctx context.Context, classID int, r
 			ruangID = req.RuangID
 		} else {
 			ruangID = nil
+		}
+	}
+	if req.Kuota != nil || req.RuangID != nil {
+		if _, err := s.validateQuotaAgainstRoom(ctx, ruangID, targetQuota, "rombel"); err != nil {
+			return err
 		}
 	}
 	pjmkID := existing.PJMKID
@@ -603,9 +646,6 @@ func (s *kaprodiService) ApproveNewClassProposal(ctx context.Context, courseID i
 		return nil, errors.New("mata kuliah tidak ditemukan")
 	}
 
-	if req.KapasitasBaru <= 0 {
-		req.KapasitasBaru = 40
-	}
 	if req.Hari == "" {
 		req.Hari = "Kamis"
 	}
@@ -630,6 +670,12 @@ func (s *kaprodiService) ApproveNewClassProposal(ctx context.Context, courseID i
 	if req.PJMKID > 0 {
 		pjmkPtr = &req.PJMKID
 	}
+
+	selectedRoom, err := s.validateQuotaAgainstRoom(ctx, ruangPtr, req.KapasitasBaru, "kelas baru")
+	if err != nil {
+		return nil, err
+	}
+
 	if err := s.validateScheduleCandidates(ctx, period.ID, 0, []scheduleSlotCandidate{{
 		Hari:       req.Hari,
 		JamMulai:   req.JamMulai,
@@ -649,15 +695,8 @@ func (s *kaprodiService) ApproveNewClassProposal(ctx context.Context, courseID i
 			picLecturer = lec.Nama
 		}
 	}
-	if req.RuangID > 0 {
-		if rooms, err := s.userRepo.GetAllClassrooms(ctx); err == nil {
-			for _, rm := range rooms {
-				if rm.ID == req.RuangID {
-					picRoom = rm.Nama
-					break
-				}
-			}
-		}
+	if selectedRoom != nil {
+		picRoom = selectedRoom.Nama
 	}
 
 	waitingMap, err := s.kaprodiRepo.GetAllActiveWaitingStudents(ctx)
@@ -742,12 +781,18 @@ func (s *kaprodiService) ApproveNewClassProposal(ctx context.Context, courseID i
 		})
 	}
 
+	remainingQueue := max(0, len(waiters)-len(enrolls)-len(conflicts))
+	volumeNote := fmt.Sprintf("%d Mahasiswa Antrean Terdaftar Otomatis (%d dilewati bentrok)", len(enrolls), len(conflicts))
+	if remainingQueue > 0 {
+		volumeNote = fmt.Sprintf("%d Mahasiswa Antrean Terdaftar Otomatis (%d dilewati bentrok, %d tertahan batas kuota %d kursi)", len(enrolls), len(conflicts), remainingQueue, req.KapasitasBaru)
+	}
+
 	audit := model.AuditLogItem{
 		Tipe:   "Pembukaan Kelas Baru",
-		Judul:  fmt.Sprintf("%s (Kelas %s)", course.Nama, nextLetter),
+		Judul:  fmt.Sprintf("%s (Kelas %s • Kuota %d)", course.Nama, nextLetter, req.KapasitasBaru),
 		Kode:   course.Kode,
 		PIC:    fmt.Sprintf("%s • %s", picLecturer, picRoom),
-		Volume: fmt.Sprintf("%d Mahasiswa Antrean Terdaftar Otomatis (%d dilewati bentrok)", len(enrolls), len(conflicts)),
+		Volume: volumeNote,
 		Status: "Disahkan & Ter-Enroll",
 	}
 
@@ -755,12 +800,55 @@ func (s *kaprodiService) ApproveNewClassProposal(ctx context.Context, courseID i
 		return nil, err
 	}
 
+	msg := fmt.Sprintf("Kelas %s (%s) berhasil dibuka (batas %d kursi)! %d mahasiswa otomatis terdaftar.", nextLetter, course.Nama, req.KapasitasBaru, len(enrolls))
+	if remainingQueue > 0 {
+		msg += fmt.Sprintf(" %d pengantre tersisa di antrean karena pembatasan kuota kelas baru.", remainingQueue)
+	}
+
 	return map[string]any{
-		"message":        fmt.Sprintf("Kelas %s (%s) berhasil dibuka! %d mahasiswa otomatis terdaftar.", nextLetter, course.Nama, len(enrolls)),
-		"class_letter":   nextLetter,
-		"enrolled_count": len(enrolls),
-		"conflict_count": len(conflicts),
+		"message":         msg,
+		"class_letter":    nextLetter,
+		"quota_limit":     req.KapasitasBaru,
+		"enrolled_count":  len(enrolls),
+		"conflict_count":  len(conflicts),
+		"remaining_queue": remainingQueue,
 	}, nil
+}
+
+const maxFallbackClassQuota = 50
+
+// validateQuotaAgainstRoom memastikan kuota rombel dibatasi agar tidak melebihi daya tampung fisik ruang.
+func (s *kaprodiService) validateQuotaAgainstRoom(ctx context.Context, ruangID *int, quota int, contextLabel string) (*model.Classroom, error) {
+	if quota <= 0 {
+		return nil, fmt.Errorf("pembatasan kuota %s: kapasitas kelas minimal 1 kursi", contextLabel)
+	}
+	var selectedRoom *model.Classroom
+	if ruangID != nil && *ruangID > 0 {
+		if rooms, err := s.userRepo.GetAllClassrooms(ctx); err == nil {
+			for i := range rooms {
+				if rooms[i].ID == *ruangID {
+					selectedRoom = &rooms[i]
+					break
+				}
+			}
+		}
+	}
+	if selectedRoom != nil && selectedRoom.Kapasitas > 0 {
+		if quota > selectedRoom.Kapasitas {
+			return nil, fmt.Errorf(
+				"pembatasan kuota %s: kapasitas %d kursi melebihi batas daya tampung ruang %s (%d kursi)",
+				contextLabel, quota, selectedRoom.Nama, selectedRoom.Kapasitas,
+			)
+		}
+		return selectedRoom, nil
+	}
+	if quota > maxFallbackClassQuota {
+		return nil, fmt.Errorf(
+			"pembatasan kuota %s: kapasitas maksimal adalah %d kursi",
+			contextLabel, maxFallbackClassQuota,
+		)
+	}
+	return selectedRoom, nil
 }
 
 // RejectNewClassProposal mengeksekusi BPMN Task: Menolak Pembukaan Kelas Baru & Mengirim Info ke Mahasiswa

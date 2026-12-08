@@ -25,6 +25,18 @@ export const dosenApi = {
     return data;
   },
 
+  async decideKprsPermission(studentId, approved, catatan = '') {
+    const data = await apiFetch(`/dosen/krs/${studentId}/kprs-permission`, {
+      method: 'POST',
+      body: JSON.stringify({
+        approved: Boolean(approved),
+        catatan,
+      }),
+    });
+    notifyDataChanged();
+    return data;
+  },
+
   async getBimbinganSchedules() {
     return apiFetch('/dosen/bimbingan');
   },

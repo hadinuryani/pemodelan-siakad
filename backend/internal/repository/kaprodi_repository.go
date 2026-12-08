@@ -76,6 +76,15 @@ func (r *kaprodiRepository) UpdatePeriod(ctx context.Context, periodID int, req 
 		if err != nil {
 			return err
 		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE students
+			SET kprs_izin_status = 'NONE',
+			    kprs_izin_catatan = 'Masa KPRS telah berakhir sebelum permohonan izin diproses'
+			WHERE status_krs = 'KRS_SAH' AND kprs_izin_status = 'MENUNGGU_IZIN'
+		`)
+		if err != nil {
+			return err
+		}
 	} else if prevStatus == "DITUTUP" && req.Status != "DITUTUP" {
 		_, err = tx.ExecContext(ctx, `
 			UPDATE students
@@ -520,6 +529,10 @@ func (r *kaprodiRepository) ApproveBypassKRS(ctx context.Context, studentID int,
 		SET status_krs = 'KRS_SAH',
 		    jalur_pengesahan = 'Pengesahan Langsung oleh Kaprodi (Pasca-KPRS)',
 		    waktu_sah = NOW(),
+		    kprs_izin_status = 'NONE',
+		    kprs_izin_alasan = '',
+		    kprs_izin_catatan = '',
+		    kprs_izin_waktu = NULL,
 		    krs_number = COALESCE(NULLIF(krs_number, ''), ?)
 		WHERE id = ?
 	`, krsNumber, studentID)

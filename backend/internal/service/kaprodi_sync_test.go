@@ -11,13 +11,25 @@ import (
 
 type stubKaprodiRepo struct {
 	repository.KaprodiRepository
-	rejectCalled    bool
-	rejectCourse    int
-	rejectNote      string
-	rejectAudit     model.AuditLogItem
-	updateCalled    bool
-	autoPlotApplied bool
-	autoPlotUpdates []model.AutoPlotUpdate
+	rejectCalled      bool
+	rejectCourse      int
+	rejectNote        string
+	rejectAudit       model.AuditLogItem
+	approveCalled     bool
+	approveReq        model.ApproveNewClassRequest
+	approveEnrolls    []repository.AutoEnrollAction
+	approveAudit      model.AuditLogItem
+	updateCalled      bool
+	autoPlotApplied   bool
+	autoPlotUpdates   []model.AutoPlotUpdate
+}
+
+func (s *stubKaprodiRepo) ApproveNewClassAndAutoEnroll(_ context.Context, _ int, _ *model.CourseOffering, _ string, req model.ApproveNewClassRequest, enrolls []repository.AutoEnrollAction, _ []repository.ConflictSkipAction, audit model.AuditLogItem) error {
+	s.approveCalled = true
+	s.approveReq = req
+	s.approveEnrolls = enrolls
+	s.approveAudit = audit
+	return nil
 }
 
 func (s *stubKaprodiRepo) RejectNewClassProposal(_ context.Context, courseID int, rejectNote string, audit model.AuditLogItem) (int, error) {
@@ -66,8 +78,22 @@ type stubKRSRepo struct {
 	waitingLists  []model.WaitingListDetail
 	addedWL       *model.WaitingListDetail
 	removedWL     bool
-	bypassCalled  bool
-	bypassReason  string
+	bypassCalled   bool
+	bypassReason   string
+	kprsPermCalled bool
+	kprsPermReason string
+	addItemCalled  bool
+}
+
+func (s *stubKRSRepo) AddKRSItem(_ context.Context, _ int, _ int, _ int) (int, error) {
+	s.addItemCalled = true
+	return 99, nil
+}
+
+func (s *stubKRSRepo) RequestKPRSPermission(_ context.Context, _ int, reason string) error {
+	s.kprsPermCalled = true
+	s.kprsPermReason = reason
+	return nil
 }
 
 func (s *stubKRSRepo) GetActivePeriod(_ context.Context) (*model.AcademicPeriod, error) {
@@ -119,10 +145,38 @@ func (s *stubKRSRepo) RequestKaprodiBypass(_ context.Context, _ int, reason stri
 
 type stubUserRepo struct {
 	repository.UserRepository
-	student    *model.Student
-	grades     []model.IPSHistoryEntry
-	lecturers  []model.Lecturer
-	classrooms []model.Classroom
+	student     *model.Student
+	studentsMap map[int]*model.Student
+	grades      []model.IPSHistoryEntry
+	lecturers   []model.Lecturer
+	classrooms  []model.Classroom
+}
+
+func (s *stubUserRepo) FindStudentByID(_ context.Context, studentID int) (*model.Student, error) {
+	if s.studentsMap != nil {
+		if st, ok := s.studentsMap[studentID]; ok {
+			return st, nil
+		}
+	}
+	return s.student, nil
+}
+
+func (s *stubUserRepo) FindLecturerByUserID(_ context.Context, userID int) (*model.Lecturer, error) {
+	for i := range s.lecturers {
+		if s.lecturers[i].UserID == userID || s.lecturers[i].ID == userID {
+			return &s.lecturers[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *stubUserRepo) FindLecturerByID(_ context.Context, id int) (*model.Lecturer, error) {
+	for i := range s.lecturers {
+		if s.lecturers[i].ID == id {
+			return &s.lecturers[i], nil
+		}
+	}
+	return nil, nil
 }
 
 func (s *stubUserRepo) FindStudentByUserID(_ context.Context, _ int) (*model.Student, error) {
@@ -619,5 +673,122 @@ func TestCheckCoursePrerequisiteWithSKS(t *testing.T) {
 	}
 	if ok, _ := CheckCoursePrerequisite("IF2214", passedMap, passedSKS); ok {
 		t.Fatalf("expected IF2214 (grade D) NOT to satisfy prerequisite")
+	}
+}
+
+type stubDosenRepo struct {
+	repository.DosenRepository
+	kprsDecided  bool
+	kprsApproved bool
+	kprsCatatan  string
+}
+
+func (s *stubDosenRepo) DecideKPRSPermission(_ context.Context, _ int, approved bool, catatan string) error {
+	s.kprsDecided = true
+	s.kprsApproved = approved
+	s.kprsCatatan = catatan
+	return nil
+}
+
+func TestApproveNewClassQuotaRestriction(t *testing.T) {
+	ctx := context.Background()
+	kRepo, krsRepo := buildScheduleFixture()
+	krsRepo.waitingLists = []model.WaitingListDetail{
+		{ID: 501, CourseID: 10, Status: "MENUNGGU_KUOTA"},
+	}
+	uRepo := &stubUserRepo{
+		classrooms: []model.Classroom{{ID: 1, Kode: "R-201", Nama: "Ruang Kuliah 201", Kapasitas: 40}},
+		lecturers:  []model.Lecturer{{ID: 11, UserID: 11, Nama: "Dr. Andi"}},
+		studentsMap: map[int]*model.Student{
+			1: {ID: 1, NIM: "2401", SKSMaks: 24, StatusKRS: "DRAFT"},
+			2: {ID: 2, NIM: "2402", SKSMaks: 24, StatusKRS: "DRAFT"},
+		},
+	}
+	svc := NewKaprodiService(kRepo, krsRepo, uRepo)
+
+	// 1. Kapasitas <= 0 wajib ditolak
+	if _, err := svc.ApproveNewClassProposal(ctx, 10, model.ApproveNewClassRequest{
+		PJMKID: 11, RuangID: 1, Hari: "Kamis", JamMulai: "10:30", JamSelesai: "13:00", KapasitasBaru: 0,
+	}); err == nil || !strings.Contains(err.Error(), "pembatasan kuota") {
+		t.Fatalf("expected error for zero capacity, got: %v", err)
+	}
+
+	// 2. Kapasitas melebihi daya tampung ruang (45 > 40) wajib ditolak
+	if _, err := svc.ApproveNewClassProposal(ctx, 10, model.ApproveNewClassRequest{
+		PJMKID: 11, RuangID: 1, Hari: "Kamis", JamMulai: "10:30", JamSelesai: "13:00", KapasitasBaru: 45,
+	}); err == nil || !strings.Contains(err.Error(), "melebihi batas daya tampung ruang") {
+		t.Fatalf("expected room capacity restriction error, got: %v", err)
+	}
+
+	// 3. Pembatasan kuota kelas baru menjadi 1 kursi dari 2 pengantre -> hanya 1 ter-enroll FIFO, 1 tersisa di antrean
+	res, err := svc.ApproveNewClassProposal(ctx, 10, model.ApproveNewClassRequest{
+		PJMKID: 11, RuangID: 1, Hari: "Kamis", JamMulai: "10:30", JamSelesai: "13:00", KapasitasBaru: 1,
+	})
+	if err != nil {
+		t.Fatalf("expected capped new class approval to succeed, got: %v", err)
+	}
+	if !kRepo.approveCalled || len(kRepo.approveEnrolls) != 1 || res["enrolled_count"] != 1 || res["remaining_queue"] != 1 {
+		t.Fatalf("expected 1 enrolled and 1 remaining queue, got res=%v enrolls=%d", res, len(kRepo.approveEnrolls))
+	}
+}
+
+func TestKPRSPermissionBeforeModification(t *testing.T) {
+	ctx := context.Background()
+	dpaID := 11
+	course := &model.CourseOffering{ID: 30, Kode: "IF3301", Nama: "PPL", SKS: 3, StatusPenawaran: "DITAWARKAN"}
+	cls := &model.ClassOffering{ID: 301, CourseID: 30, NamaKelas: "A", Kuota: 40, Terisi: 10, Hari: "Selasa", JamMulai: "08:00", JamSelesai: "10:30"}
+	krsRepo := &stubKRSRepo{
+		period:     &model.AcademicPeriod{ID: 1, Status: "AKTIF", Fase: "KPRS"},
+		courseByID: map[int]*model.CourseOffering{30: course},
+		classByID:  map[int]*model.ClassOffering{301: cls},
+	}
+	st := &model.Student{ID: 7, DPAID: &dpaID, Semester: 4, SKSMaks: 24, StatusKRS: "KRS_SAH", KPRSIzinStatus: "NONE"}
+	uRepo := &stubUserRepo{
+		student:   st,
+		lecturers: []model.Lecturer{{ID: dpaID, UserID: 99, Nama: "Dr. Rika"}},
+	}
+	dRepo := &stubDosenRepo{}
+	krsSvc := NewKRSService(krsRepo, uRepo)
+	dosenSvc := NewDosenService(dRepo, uRepo, krsRepo, &stubBimbinganRepo{})
+
+	// 1. Belum minta izin DPA di masa KPRS -> ubah/drop/antre wajib ditolak
+	if _, err := krsSvc.AddClass(ctx, 7, model.AddKRSItemRequest{CourseID: 30, ClassID: 301}); err == nil || !strings.Contains(err.Error(), "perizinan terlebih dahulu") {
+		t.Fatalf("expected KPRS permission required error on AddClass, got: %v", err)
+	}
+	if err := krsSvc.RemoveClass(ctx, 7, 1); err == nil || !strings.Contains(err.Error(), "perizinan terlebih dahulu") {
+		t.Fatalf("expected KPRS permission required error on RemoveClass, got: %v", err)
+	}
+
+	// 2. Mahasiswa mengajukan izin KPRS tanpa alasan -> ditolak; dengan alasan -> berhasil
+	if err := krsSvc.RequestKPRSPermission(ctx, 7, model.RequestKPRSPermissionRequest{Reason: "   "}); err == nil {
+		t.Fatalf("expected empty KPRS permission reason to be rejected")
+	}
+	if err := krsSvc.RequestKPRSPermission(ctx, 7, model.RequestKPRSPermissionRequest{Reason: "Ingin menukar kelas praktikum"}); err != nil || !krsRepo.kprsPermCalled {
+		t.Fatalf("expected RequestKPRSPermission to succeed, got: %v", err)
+	}
+
+	st.KPRSIzinStatus = "MENUNGGU_IZIN"
+	// Saat masih menunggu izin -> ubah MK tetap ditolak
+	if _, err := krsSvc.AddClass(ctx, 7, model.AddKRSItemRequest{CourseID: 30, ClassID: 301}); err == nil || !strings.Contains(err.Error(), "menunggu persetujuan") {
+		t.Fatalf("expected pending KPRS permission error, got: %v", err)
+	}
+
+	// 3. DPA menolak tanpa catatan -> ditolak; dengan catatan -> DITOLAK
+	if err := dosenSvc.DecideKPRSPermission(ctx, 99, 7, model.KPRSPermissionDecisionRequest{Approved: false, Catatan: ""}); err == nil {
+		t.Fatalf("expected reject without note to fail")
+	}
+	if err := dosenSvc.DecideKPRSPermission(ctx, 99, 7, model.KPRSPermissionDecisionRequest{Approved: false, Catatan: "SKS sudah optimal"}); err != nil || dRepo.kprsApproved {
+		t.Fatalf("expected reject decision to succeed, got: %v", err)
+	}
+
+	// 4. Mahasiswa ajukan ulang -> DPA menyetujui -> akses KPRS terbuka
+	st.KPRSIzinStatus = "MENUNGGU_IZIN"
+	if err := dosenSvc.DecideKPRSPermission(ctx, 99, 7, model.KPRSPermissionDecisionRequest{Approved: true, Catatan: "Silakan ubah kelas"}); err != nil || !dRepo.kprsApproved {
+		t.Fatalf("expected approve decision to succeed, got: %v", err)
+	}
+	st.KPRSIzinStatus = "DIIZINKAN"
+	addRes, err := krsSvc.AddClass(ctx, 7, model.AddKRSItemRequest{CourseID: 30, ClassID: 301})
+	if err != nil || !addRes.Enrolled || !krsRepo.addItemCalled {
+		t.Fatalf("expected AddClass in KPRS to succeed after DPA permission approval, got err=%v res=%+v", err, addRes)
 	}
 }

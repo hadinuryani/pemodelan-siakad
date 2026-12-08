@@ -16,6 +16,7 @@ import {
   EditIcon,
 } from '../../assets/icon/IconSvg';
 import { krsApi } from '../../service/krsApi';
+import KprsPermissionModal from '../../components/mahasiswa/KprsPermissionModal';
 import {
   mapDraftToStudentView,
   mapPeriodFromApi,
@@ -29,6 +30,10 @@ export default function MahasiswaDashboard() {
   const [schedules, setSchedules] = useState([]);
   const [offeredCount, setOfferedCount] = useState(0);
   const [submittingBypass, setSubmittingBypass] = useState(false);
+  const [isKprsPermModalOpen, setIsKprsPermModalOpen] = useState(false);
+  const [kprsPermReason, setKprsPermReason] = useState('');
+  const [kprsPermError, setKprsPermError] = useState('');
+  const [submittingKprsPerm, setSubmittingKprsPerm] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -86,8 +91,10 @@ export default function MahasiswaDashboard() {
   const isKrsSah = student.statusKrs === 'KRS_SAH';
   const isRevisiKprs = Boolean(student.krsNumber) && periode.fase === 'KPRS';
   const canRevisiKprs = isKrsSah && periode.status === 'AKTIF' && periode.fase === 'KPRS';
+  const hasKprsPermission = canRevisiKprs && student.kprsIzinStatus === 'DIIZINKAN';
+  const isKprsPermPending = canRevisiKprs && student.kprsIzinStatus === 'MENUNGGU_IZIN';
   const canUseBimbingan =
-    !isKrsSah &&
+    (!isKrsSah || student.kprsIzinStatus === 'MENUNGGU_IZIN' || student.kprsIzinStatus === 'DIIZINKAN') &&
     !isPeriodeBelumDibuka &&
     !isPeriodeClosed &&
     student.statusKrs !== 'ESKALASI_KAPRODI';
@@ -115,11 +122,11 @@ export default function MahasiswaDashboard() {
     { num: 2, label: 'Pilih & Validasi MK', desc: 'Prasyarat, SKS & Jadwal' },
     {
       num: 3,
-      label: isRevisiKprs && !isPeriodeClosed ? 'Validasi Ulang DPA' : 'Perwalian & Validasi',
+      label: isRevisiKprs && !isPeriodeClosed ? 'Izin & Validasi KPRS' : 'Perwalian & Validasi',
       desc: isPeriodeClosed
         ? 'Validasi Kaprodi (Susulan)'
         : isRevisiKprs
-        ? 'Tanpa Perwalian Ulang'
+        ? 'Wajib Izin DPA Sebelum KPRS'
         : 'Wajib Perwalian DPA',
     },
     { num: 4, label: 'Dokumen KRS Sah', desc: 'Diizinkan Absensi & Kelas' },
@@ -143,6 +150,25 @@ export default function MahasiswaDashboard() {
       await loadData();
     } finally {
       setSubmittingBypass(false);
+    }
+  };
+
+  const handleSubmitKprsPerm = async (e) => {
+    if (e) e.preventDefault();
+    if (!kprsPermReason.trim()) {
+      setKprsPermError('Tuliskan alasan permohonan perubahan KPRS agar DPA dapat mempertimbangkan.');
+      return;
+    }
+    setKprsPermError('');
+    setSubmittingKprsPerm(true);
+    try {
+      await krsApi.requestKprsPermission(kprsPermReason.trim());
+      setIsKprsPermModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setKprsPermError(err.message || 'Gagal mengajukan izin KPRS');
+    } finally {
+      setSubmittingKprsPerm(false);
     }
   };
 
@@ -225,14 +251,36 @@ export default function MahasiswaDashboard() {
                   <span>Unduh / Cetak KRS Sah</span>
                 </button>
                 {canRevisiKprs && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/mahasiswa/krs')}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/30 transition-colors cursor-pointer"
-                  >
-                    <EditIcon className="w-4 h-4 shrink-0" />
-                    <span>Revisi KPRS</span>
-                  </button>
+                  hasKprsPermission ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/mahasiswa/krs')}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/30 transition-colors cursor-pointer"
+                    >
+                      <EditIcon className="w-4 h-4 shrink-0" />
+                      <span>Revisi KPRS (Diizinkan)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isKprsPermPending}
+                      onClick={() => {
+                        setKprsPermReason('');
+                        setKprsPermError('');
+                        setIsKprsPermModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/30 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <EditIcon className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isKprsPermPending
+                          ? 'Menunggu Izin KPRS'
+                          : student.kprsIzinStatus === 'DITOLAK'
+                          ? 'Ajukan Ulang Izin KPRS'
+                          : 'Ajukan Izin KPRS'}
+                      </span>
+                    </button>
+                  )
                 )}
               </>
             ) : !isPeriodeClosed && student.statusKrs === 'REVISI_DPA' ? (
@@ -662,6 +710,20 @@ export default function MahasiswaDashboard() {
           </span>
         </div>
       </div>
+
+      <KprsPermissionModal
+        isOpen={isKprsPermModalOpen}
+        onClose={() => setIsKprsPermModalOpen(false)}
+        reason={kprsPermReason}
+        onReasonChange={(val) => {
+          setKprsPermReason(val);
+          if (kprsPermError) setKprsPermError('');
+        }}
+        onSubmit={handleSubmitKprsPerm}
+        dpaName={student.dpa}
+        isSubmitting={submittingKprsPerm}
+        error={kprsPermError}
+      />
     </div>
   );
 }

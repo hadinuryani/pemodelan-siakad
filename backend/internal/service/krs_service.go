@@ -21,6 +21,7 @@ type KRSService interface {
 	RemoveWaitingList(ctx context.Context, userID int, waitingID int) error
 	SubmitKRS(ctx context.Context, userID int, req model.SubmitKRSRequest) error
 	RequestKaprodiBypass(ctx context.Context, userID int, req model.RequestKaprodiRequest) error
+	RequestKPRSPermission(ctx context.Context, userID int, req model.RequestKPRSPermissionRequest) error
 }
 
 type krsService struct {
@@ -124,8 +125,20 @@ func (s *krsService) checkModificationAllowed(student *model.Student, period *mo
 	if student.StatusKRS == "ESKALASI_KAPRODI" {
 		return errors.New("berkas KRS Anda sedang diproses Kaprodi")
 	}
-	if student.StatusKRS == "KRS_SAH" && period.Fase == "KRS" {
-		return fmt.Errorf("KRS Anda sudah divalidasi & sah. Perubahan tambah/batal MK baru dibuka pada masa KPRS (%s)", period.TanggalMulaiKPRS)
+	if student.StatusKRS == "KRS_SAH" {
+		if period.Fase == "KRS" {
+			return fmt.Errorf("KRS Anda sudah divalidasi & sah. Perubahan tambah/batal MK baru dibuka pada masa KPRS (%s)", period.TanggalMulaiKPRS)
+		}
+		if period.Fase == "KPRS" && student.KPRSIzinStatus != "DIIZINKAN" {
+			switch student.KPRSIzinStatus {
+			case "MENUNGGU_IZIN":
+				return errors.New("permohonan izin KPRS Anda sedang menunggu persetujuan Dosen Pembimbing Akademik (DPA)")
+			case "DITOLAK":
+				return errors.New("permohonan izin KPRS ditolak oleh Dosen Pembimbing; ajukan ulang perizinan jika masih diperlukan")
+			default:
+				return errors.New("sebelum melakukan KPRS, Anda wajib meminta perizinan terlebih dahulu kepada Dosen Pembimbing Akademik (DPA)")
+			}
+		}
 	}
 	return nil
 }
@@ -430,4 +443,39 @@ func (s *krsService) RequestKaprodiBypass(ctx context.Context, userID int, req m
 	}
 
 	return s.krsRepo.RequestKaprodiBypass(ctx, student.ID, reason)
+}
+
+func (s *krsService) RequestKPRSPermission(ctx context.Context, userID int, req model.RequestKPRSPermissionRequest) error {
+	student, err := s.userRepo.FindStudentByUserID(ctx, userID)
+	if err != nil || student == nil {
+		return errors.New("data mahasiswa tidak ditemukan")
+	}
+
+	period, err := s.krsRepo.GetActivePeriod(ctx)
+	if err != nil {
+		return err
+	}
+	if period == nil || period.Status != "AKTIF" || period.Fase != "KPRS" {
+		return errors.New("permohonan izin KPRS hanya dapat diajukan saat Masa Perubahan (KPRS) aktif")
+	}
+
+	if student.StatusKRS == "ESKALASI_KAPRODI" {
+		return errors.New("berkas KRS Anda sedang diproses oleh Kaprodi")
+	}
+	if student.StatusKRS != "KRS_SAH" {
+		return errors.New("rencana studi Anda sudah terbuka untuk pengubahan/validasi tanpa memerlukan izin KPRS baru")
+	}
+	if student.KPRSIzinStatus == "MENUNGGU_IZIN" {
+		return errors.New("permohonan izin KPRS Anda sudah dikirim dan sedang menunggu persetujuan Dosen Pembimbing")
+	}
+	if student.KPRSIzinStatus == "DIIZINKAN" {
+		return errors.New("Dosen Pembimbing sudah menyetujui izin KPRS Anda; silakan langsung ubah mata kuliah")
+	}
+
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		return errors.New("alasan permohonan KPRS wajib diisi sebelum dikirim ke Dosen Pembimbing")
+	}
+
+	return s.krsRepo.RequestKPRSPermission(ctx, student.ID, reason)
 }

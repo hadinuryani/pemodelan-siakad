@@ -45,6 +45,7 @@ import {
   mapCourseFromApi,
   findClassScheduleConflict,
   findFirstAvailableScheduleSlot,
+  validateQuotaAgainstClassroom,
 } from '../../utils/academicHelpers';
 
 export default function PengesahanBypassKaprodiPage({ initialTab = 'KELAS_BARU' }) {
@@ -94,6 +95,7 @@ export default function PengesahanBypassKaprodiPage({ initialTab = 'KELAS_BARU' 
           usulanKelas: p.usulan_kelas,
           classLetter: p.class_letter,
           kapasitasBaru: p.kapasitas_baru || 40,
+          maxKapasitasBaru: p.max_kapasitas_baru || 50,
           defaultPjmkId: p.default_pjmk_id || null,
           dosenKandidat: p.default_pjmk || 'Belum Ditetapkan',
           defaultRuangId: p.default_ruang_id || null,
@@ -259,6 +261,17 @@ export default function PengesahanBypassKaprodiPage({ initialTab = 'KELAS_BARU' 
       return;
     }
 
+    const quotaCheck = validateQuotaAgainstClassroom(
+      classConfig.kapasitasBaru,
+      classConfig.ruangId,
+      classrooms,
+      activeProposal.maxKapasitasBaru || 50
+    );
+    if (!quotaCheck.valid) {
+      setApproveClassError(quotaCheck.message);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const [jamMulai = '10:30', jamSelesai = '13:00'] = String(classConfig.jam || '10:30 - 13:00')
@@ -270,14 +283,15 @@ export default function PengesahanBypassKaprodiPage({ initialTab = 'KELAS_BARU' 
         hari: classConfig.hari,
         jam_mulai: jamMulai,
         jam_selesai: jamSelesai,
-        kapasitas_baru: Number(classConfig.kapasitasBaru) || 40,
+        kapasitas_baru: Number(classConfig.kapasitasBaru) || 0,
       });
       setIsApproveClassModalOpen(false);
       setIsDetailAntreanDrawerOpen(false);
       const enrolledCount = res?.enrolled_count ?? activeProposal.jumlahAntrean;
+      const defaultMsg = `${activeProposal.usulanKelas} (${activeProposal.namaMK}) resmi dibuka (batas ${classConfig.kapasitasBaru} kursi). Engine SIAKAD otomatis mendaftarkan ${enrolledCount} mahasiswa antrean ke rombel baru.`;
       setAlertNotice({
         title: 'Kelas Baru Disahkan & Auto-Enrollment Aktif!',
-        message: `${activeProposal.usulanKelas} (${activeProposal.namaMK}) resmi dibuka. Engine SIAKAD otomatis mendaftarkan ${enrolledCount} mahasiswa antrean ke rombel baru.`,
+        message: res?.message || defaultMsg,
         type: 'success',
       });
     } catch (err) {
@@ -1133,16 +1147,75 @@ export default function PengesahanBypassKaprodiPage({ initialTab = 'KELAS_BARU' 
                     </select>
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Kapasitas</label>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Kapasitas (Maks{' '}
+                      {
+                        validateQuotaAgainstClassroom(
+                          classConfig.kapasitasBaru,
+                          classConfig.ruangId,
+                          classrooms,
+                          activeProposal.maxKapasitasBaru || 50
+                        ).maxQuota
+                      }
+                      )
+                    </label>
                     <input
                       type="number"
-                      min={activeProposal.jumlahAntrean}
+                      min={1}
+                      max={
+                        validateQuotaAgainstClassroom(
+                          classConfig.kapasitasBaru,
+                          classConfig.ruangId,
+                          classrooms,
+                          activeProposal.maxKapasitasBaru || 50
+                        ).maxQuota
+                      }
                       value={classConfig.kapasitasBaru}
-                      onChange={(e) => setClassConfig({ ...classConfig, kapasitasBaru: e.target.value })}
+                      onChange={(e) => {
+                        setApproveClassError('');
+                        setClassConfig({ ...classConfig, kapasitasBaru: e.target.value });
+                      }}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold"
                     />
                   </div>
                 </div>
+
+                {(() => {
+                  const qCheck = validateQuotaAgainstClassroom(
+                    classConfig.kapasitasBaru,
+                    classConfig.ruangId,
+                    classrooms,
+                    activeProposal.maxKapasitasBaru || 50
+                  );
+                  const capNum = parseInt(classConfig.kapasitasBaru, 10) || 0;
+                  const queueLeft = Math.max(0, activeProposal.jumlahAntrean - Math.max(0, capNum));
+                  return (
+                    <div className="space-y-2">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between gap-2 flex-wrap">
+                        <span>
+                          Pembatasan Kuota Kelas Baru:{' '}
+                          <strong className="text-[#23364A]">
+                            1 &ndash; {qCheck.maxQuota} kursi
+                          </strong>
+                          {qCheck.roomName ? ` (sesuai kapasitas ${qCheck.roomName})` : ''}
+                        </span>
+                        <span className="font-mono font-semibold text-[#0878C9]">
+                          Antrean: {activeProposal.jumlahAntrean} mhs
+                        </span>
+                      </div>
+                      {!qCheck.valid && (
+                        <p className="text-[11px] font-semibold text-rose-600">{qCheck.message}</p>
+                      )}
+                      {qCheck.valid && queueLeft > 0 && (
+                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
+                          Karena kuota kelas baru dibatasi <strong>{capNum} kursi</strong>, hanya{' '}
+                          <strong>{capNum} pengantre teratas (FIFO)</strong> yang didaftarkan otomatis;{' '}
+                          <strong>{queueLeft} pengantre tersisa</strong> tetap berada di daftar antrean.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </DrawerBody>
 

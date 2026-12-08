@@ -75,6 +75,15 @@ export const krsApi = {
     return data;
   },
 
+  async requestKprsPermission(reason = '') {
+    const data = await apiFetch('/krs/kprs-permission', {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+    notifyDataChanged();
+    return data;
+  },
+
   async getBimbinganSchedules() {
     return apiFetch('/mahasiswa/bimbingan');
   },

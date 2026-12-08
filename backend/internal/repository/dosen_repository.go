@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 type DosenRepository interface {
 	ApproveKRS(ctx context.Context, studentID int, jalurPengesahan string, krsNumber string) error
 	RequestRevision(ctx context.Context, studentID int, catatan string, revisiCourses []string) error
+	DecideKPRSPermission(ctx context.Context, studentID int, approved bool, catatan string) error
 }
 
 type dosenRepository struct {
@@ -38,6 +40,10 @@ func (r *dosenRepository) ApproveKRS(ctx context.Context, studentID int, jalurPe
 		    waktu_sah = NOW(),
 		    catatan_revisi = '',
 		    revisi_courses = '[]',
+		    kprs_izin_status = 'NONE',
+		    kprs_izin_alasan = '',
+		    kprs_izin_catatan = '',
+		    kprs_izin_waktu = NULL,
 		    krs_number = COALESCE(NULLIF(krs_number, ''), ?)
 		WHERE id = ?
 	`, jalurPengesahan, krsNumber, studentID)
@@ -71,6 +77,27 @@ func (r *dosenRepository) RequestRevision(ctx context.Context, studentID int, ca
 	}
 	if aff, _ := res.RowsAffected(); aff == 0 {
 		return errors.New("data mahasiswa tidak ditemukan")
+	}
+	return nil
+}
+
+func (r *dosenRepository) DecideKPRSPermission(ctx context.Context, studentID int, approved bool, catatan string) error {
+	status := "DITOLAK"
+	if approved {
+		status = "DIIZINKAN"
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE students
+		SET kprs_izin_status = ?,
+		    kprs_izin_catatan = ?,
+		    kprs_izin_waktu = NOW()
+		WHERE id = ? AND status_krs = 'KRS_SAH'
+	`, status, catatan, studentID)
+	if err != nil {
+		return fmt.Errorf("gagal menyimpan keputusan izin KPRS: %w", err)
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		return errors.New("data mahasiswa tidak ditemukan atau status KRS bukan KRS Sah")
 	}
 	return nil
 }

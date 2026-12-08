@@ -68,3 +68,29 @@ func (h *DosenHandler) RequestRevision(w http.ResponseWriter, r *http.Request) {
 		"message": "Catatan revisi KRS telah dikirimkan ke mahasiswa.",
 	})
 }
+
+func (h *DosenHandler) DecideKPRSPermission(w http.ResponseWriter, r *http.Request) {
+	claims, ok := requireClaims(w, r)
+	if !ok {
+		return
+	}
+	studentID, ok := parsePathID(w, r, "id", "ID mahasiswa")
+	if !ok {
+		return
+	}
+	var req model.KPRSPermissionDecisionRequest
+	if !decodeJSONBody(w, r, &req, false) {
+		return
+	}
+	if err := h.dosenService.DecideKPRSPermission(r.Context(), claims.UserID, studentID, req); err != nil {
+		response.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	msg := "Permohonan izin KPRS ditolak dan catatan telah dikirimkan ke mahasiswa."
+	if req.Approved {
+		msg = "Izin perubahan KPRS mahasiswa telah disetujui."
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]string{
+		"message": msg,
+	})
+}

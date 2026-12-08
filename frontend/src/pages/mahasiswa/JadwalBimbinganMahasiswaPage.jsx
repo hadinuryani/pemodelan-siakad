@@ -110,8 +110,9 @@ export default function JadwalBimbinganMahasiswaPage() {
   const isPeriodeBelumDibuka = periode.status === 'BELUM_DIBUKA' || periode.fase === 'PRA_KRS';
   const isPeriodeClosed = periode.status === 'DITUTUP';
   const isEscalated = student.statusKrs === 'ESKALASI_KAPRODI';
-  const isRevisiKprs = Boolean(student.krsNumber) && periode.fase === 'KPRS' && !isKrsSah && !isPeriodeClosed;
-  const canManageBimbingan = !isKrsSah && !isPeriodeBelumDibuka && !isPeriodeClosed && !isEscalated;
+  const isKprsPermActive = isKrsSah && (student.kprsIzinStatus === 'MENUNGGU_IZIN' || student.kprsIzinStatus === 'DIIZINKAN');
+  const isRevisiKprs = Boolean(student.krsNumber) && periode.fase === 'KPRS' && (!isKrsSah || isKprsPermActive) && !isPeriodeClosed;
+  const canManageBimbingan = (!isKrsSah || isKprsPermActive) && !isPeriodeBelumDibuka && !isPeriodeClosed && !isEscalated;
   const myBookingsCount = myDpaSchedules.filter((s) =>
     (s.terdaftar || []).some((m) => m.nim === student.nim)
   ).length;
@@ -311,10 +312,10 @@ export default function JadwalBimbinganMahasiswaPage() {
           </div>
           <div className="text-xs">
             <h2 className="font-heading font-bold text-[#23364A] text-sm">
-              Mode Revisi KPRS &mdash; Tidak Wajib Perwalian Ulang
+              Mode KPRS &mdash; Perizinan &amp; Validasi Dosen Wali
             </h2>
             <p className="text-slate-600 mt-0.5 leading-relaxed">
-              Perubahan mata kuliah saat KPRS langsung diajukan untuk validasi ulang Dosen Wali tanpa harus memesan slot perwalian ulang. Pemesanan di bawah hanya opsional bila diperlukan.
+              Perubahan mata kuliah saat KPRS wajib memperoleh izin dari Dosen Pembimbing terlebih dahulu (melalui portal KRS atau konsultasi pada slot di bawah bila diperlukan) sebelum divalidasi ulang.
             </p>
           </div>
         </div>

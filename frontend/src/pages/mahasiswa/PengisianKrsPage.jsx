@@ -28,6 +28,7 @@ import {
 } from '../../assets/icon/IconSvg';
 import { krsApi } from '../../service/krsApi';
 import BypassRequestModal from '../../components/mahasiswa/BypassRequestModal';
+import KprsPermissionModal from '../../components/mahasiswa/KprsPermissionModal';
 import {
   mapDraftToStudentView,
   mapPeriodFromApi,
@@ -65,6 +66,9 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
   const [consultationNote, setConsultationNote] = useState('');
   const [isBypassModalOpen, setIsBypassModalOpen] = useState(false);
   const [bypassReason, setBypassReason] = useState('');
+  const [isKprsPermModalOpen, setIsKprsPermModalOpen] = useState(false);
+  const [kprsPermReason, setKprsPermReason] = useState('');
+  const [kprsPermError, setKprsPermError] = useState('');
 
   const loadData = useCallback(async () => {
     try {
@@ -173,7 +177,18 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
   const editPermission = canStudentModifyKrs(student, periode);
   const canEditChecklist = editPermission.allowed;
   const isLockedAfterValidation =
+    periode.status === 'AKTIF' && student.statusKrs === 'KRS_SAH' && periode.fase === 'KPRS' ? false :
     periode.status === 'AKTIF' && student.statusKrs === 'KRS_SAH' && periode.fase === 'KRS';
+  const needsKprsPermission =
+    periode.status === 'AKTIF' &&
+    periode.fase === 'KPRS' &&
+    student.statusKrs === 'KRS_SAH' &&
+    student.kprsIzinStatus !== 'DIIZINKAN';
+  const isReadyToEditKprs =
+    periode.status === 'AKTIF' &&
+    periode.fase === 'KPRS' &&
+    student.statusKrs === 'KRS_SAH' &&
+    student.kprsIzinStatus === 'DIIZINKAN';
   const isRevisiKprs = Boolean(student.krsNumber) && periode.fase === 'KPRS';
 
   const dpaNotes = evaluateDpaReviewNotes(student);
@@ -221,6 +236,32 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
       await loadData();
     } catch (err) {
       showToast(err.message, 'danger');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleOpenKprsPermModal = () => {
+    setKprsPermReason('');
+    setKprsPermError('');
+    setIsKprsPermModalOpen(true);
+  };
+
+  const handleSubmitKprsPermission = async (e) => {
+    if (e) e.preventDefault();
+    if (!kprsPermReason.trim()) {
+      setKprsPermError('Tuliskan alasan permohonan perubahan KPRS agar DPA dapat mempertimbangkan.');
+      return;
+    }
+    setKprsPermError('');
+    setBusyKey('kprs-perm');
+    try {
+      const res = await krsApi.requestKprsPermission(kprsPermReason.trim());
+      setIsKprsPermModalOpen(false);
+      showToast(res.message, 'success');
+      await loadData();
+    } catch (err) {
+      setKprsPermError(err.message || 'Gagal mengajukan permohonan izin KPRS');
     } finally {
       setBusyKey(null);
     }
@@ -588,30 +629,77 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
           </div>
         </div>
       ) : student.statusKrs === 'KRS_SAH' ? (
-        <div className="bg-white rounded-2xl border border-slate-200/90 border-l-4 border-l-[#20B5A0] p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          className={`bg-white rounded-2xl border border-slate-200/90 border-l-4 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            student.kprsIzinStatus === 'DITOLAK'
+              ? 'border-l-rose-600'
+              : needsKprsPermission && student.kprsIzinStatus === 'MENUNGGU_IZIN'
+              ? 'border-l-[#0878C9]'
+              : 'border-l-[#20B5A0]'
+          }`}
+        >
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#DDF7F0] text-[#178b7b] flex items-center justify-center shrink-0">
-              <ShieldCheckIcon className="w-4 h-4" />
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                student.kprsIzinStatus === 'DITOLAK'
+                  ? 'bg-rose-50 text-rose-600'
+                  : needsKprsPermission && student.kprsIzinStatus === 'MENUNGGU_IZIN'
+                  ? 'bg-blue-50 text-[#0878C9]'
+                  : 'bg-[#DDF7F0] text-[#178b7b]'
+              }`}
+            >
+              {student.kprsIzinStatus === 'DITOLAK' ? (
+                <AlertTriangleIcon className="w-4 h-4" />
+              ) : needsKprsPermission ? (
+                <LockIcon className="w-4 h-4" />
+              ) : (
+                <ShieldCheckIcon className="w-4 h-4" />
+              )}
             </div>
-            <div className="text-xs">
+            <div className="text-xs space-y-1">
               <h2 className="font-heading font-bold text-[#23364A] text-sm">
-                KRS Sudah Disahkan ({student.jalurPengesahan})
+                {isLockedAfterValidation
+                  ? `KRS Sudah Disahkan (${student.jalurPengesahan})`
+                  : student.kprsIzinStatus === 'DIIZINKAN'
+                  ? `Izin KPRS Disetujui oleh ${student.dpa}`
+                  : student.kprsIzinStatus === 'MENUNGGU_IZIN'
+                  ? `Menunggu Persetujuan Izin KPRS dari ${student.dpa}`
+                  : student.kprsIzinStatus === 'DITOLAK'
+                  ? `Permohonan Izin KPRS Ditolak oleh ${student.dpa}`
+                  : `KRS Sudah Sah — Wajib Izin ${student.dpa} Sebelum KPRS`}
               </h2>
-              <p className="text-slate-600 mt-0.5">
+              <p className="text-slate-600">
                 {isLockedAfterValidation
                   ? `Daftar MK terkunci pada tahap KRS awal. Perubahan baru dibuka saat masa KPRS (${periode.tanggalMulaiKprs}).`
-                  : 'Masa KPRS aktif (Revisi KPRS): Anda dapat menambah/menukar/menghapus MK lalu ajukan validasi ulang DPA tanpa perlu perwalian ulang.'}
+                  : student.kprsIzinStatus === 'DIIZINKAN'
+                  ? `${student.kprsIzinCatatan || 'Akses perubahan KPRS dibuka.'} Silakan tambah/tukar/hapus MK lalu ajukan validasi ulang ke DPA.`
+                  : student.kprsIzinStatus === 'MENUNGGU_IZIN'
+                  ? `Alasan diajukan: "${student.kprsIzinAlasan}". Pilihan MK tetap terkunci sampai DPA memberikan persetujuan izin KPRS.`
+                  : student.kprsIzinStatus === 'DITOLAK'
+                  ? `Catatan DPA: "${student.kprsIzinCatatan || 'Permohonan perubahan ditolak.'}". KRS awal Anda tetap sah.`
+                  : 'Sebelum melakukan perubahan mata kuliah di masa KPRS, Anda wajib meminta perizinan terlebih dahulu kepada Dosen Pembimbing Akademik (DPA).'}
               </p>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 font-bold text-[#178b7b] border-slate-200 hover:bg-[#DDF7F0]/40"
-            onClick={() => navigate('/mahasiswa/dokumen-krs')}
-          >
-            Cetak KRS Sah &rarr;
-          </Button>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {needsKprsPermission && student.kprsIzinStatus !== 'MENUNGGU_IZIN' && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleOpenKprsPermModal}
+              >
+                {student.kprsIzinStatus === 'DITOLAK' ? 'Ajukan Ulang Izin KPRS' : 'Ajukan Izin KPRS'}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              className="font-bold text-[#178b7b] border-slate-200 hover:bg-[#DDF7F0]/40"
+              onClick={() => navigate('/mahasiswa/dokumen-krs')}
+            >
+              Cetak KRS Sah &rarr;
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -861,7 +949,7 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
                                         <span className="text-[11px] font-semibold text-slate-400">
                                           Belum Dibuka
                                         </span>
-                                      ) : isPeriodeClosed || isLockedAfterValidation ? (
+                                      ) : !canEditChecklist ? (
                                         <span
                                           className={`text-[11px] font-semibold ${
                                             isThisClassSelected ? 'text-[#178b7b]' : 'text-slate-400'
@@ -996,7 +1084,7 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
                             </p>
                           </div>
 
-                          {!isAutoEnrolled && !isPeriodeClosed && (
+                          {!isAutoEnrolled && canEditChecklist && (
                             <button
                               type="button"
                               onClick={() => handleLeaveWaiting(entry)}
@@ -1262,29 +1350,48 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
                 </span>
               </div>
 
-              <Button
-                variant="primary"
-                size="md"
-                fullWidth
-                disabled={!canEditChecklist || selectedList.length === 0}
-                onClick={() => {
-                  setConsultationNote('');
-                  setIsSubmitModalOpen(true);
-                }}
-              >
-                <SendIcon className="w-4 h-4 mr-1.5" />
-                {isPeriodeBelumDibuka
-                  ? `Dibuka Mulai ${periode.tanggalMulai}`
-                  : isPeriodeClosed
-                  ? 'Masa KRS & KPRS Ditutup'
-                  : isLockedAfterValidation
-                  ? 'Sudah Disahkan (Terkunci)'
-                  : student.statusKrs === 'REVISI_DPA'
-                  ? `Ajukan Ulang Perbaikan (${selectedList.length} MK • ${totalSks} SKS)`
-                  : student.statusKrs === 'MENUNGGU_DPA'
-                  ? `Simpan Perubahan & Ajukan (${selectedList.length} MK • ${totalSks} SKS)`
-                  : `Submit & Ajukan KRS (${selectedList.length} MK • ${totalSks} SKS)`}
-              </Button>
+              {needsKprsPermission ? (
+                <Button
+                  variant={student.kprsIzinStatus === 'MENUNGGU_IZIN' ? 'outline' : 'primary'}
+                  size="md"
+                  fullWidth
+                  disabled={student.kprsIzinStatus === 'MENUNGGU_IZIN'}
+                  onClick={handleOpenKprsPermModal}
+                >
+                  <LockIcon className="w-4 h-4 mr-1.5" />
+                  {student.kprsIzinStatus === 'MENUNGGU_IZIN'
+                    ? 'Menunggu Izin KPRS dari DPA'
+                    : student.kprsIzinStatus === 'DITOLAK'
+                    ? 'Ajukan Ulang Izin KPRS ke DPA'
+                    : 'Ajukan Izin KPRS ke DPA'}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  disabled={!canEditChecklist || isReadyToEditKprs || selectedList.length === 0}
+                  onClick={() => {
+                    setConsultationNote('');
+                    setIsSubmitModalOpen(true);
+                  }}
+                >
+                  <SendIcon className="w-4 h-4 mr-1.5" />
+                  {isPeriodeBelumDibuka
+                    ? `Dibuka Mulai ${periode.tanggalMulai}`
+                    : isPeriodeClosed
+                    ? 'Masa KRS & KPRS Ditutup'
+                    : isLockedAfterValidation
+                    ? 'Sudah Disahkan (Terkunci)'
+                    : isReadyToEditKprs
+                    ? 'Ubah / Tambah MK untuk Revisi KPRS'
+                    : student.statusKrs === 'REVISI_DPA'
+                    ? `Ajukan Ulang Perbaikan (${selectedList.length} MK • ${totalSks} SKS)`
+                    : student.statusKrs === 'MENUNGGU_DPA'
+                    ? `Simpan Perubahan & Ajukan (${selectedList.length} MK • ${totalSks} SKS)`
+                    : `Submit & Ajukan KRS (${selectedList.length} MK • ${totalSks} SKS)`}
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -1301,7 +1408,7 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
             title={isRevisiKprs ? 'Konfirmasi Submit Revisi KPRS' : 'Konfirmasi Submit & Pengajuan KRS'}
             subtitle={
               isRevisiKprs
-                ? 'Mengunci pilihan MK & mengirim perubahan untuk validasi ulang DPA (tanpa perwalian ulang)'
+                ? 'Mengirim perubahan MK (dengan izin KPRS DPA) untuk validasi ulang Dosen Pembimbing'
                 : 'Mengunci pilihan mata kuliah & mengirim ke antrean perwalian DPA'
             }
             onClose={() => setIsSubmitModalOpen(false)}
@@ -1330,7 +1437,7 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
               <div className="font-bold text-[#0878C9] flex items-center gap-1.5">
                 <ClipboardCheckIcon className="w-4 h-4 shrink-0" />
                 {isRevisiKprs
-                  ? 'Validasi Ulang Dosen Wali (Tanpa Perwalian Ulang)'
+                  ? 'Validasi Ulang Dosen Wali (Setelah Izin KPRS)'
                   : 'Wajib Perwalian & Validasi Dosen Wali (DPA)'}
               </div>
               <p className="text-[11px] leading-relaxed text-slate-600">
@@ -1339,8 +1446,7 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
                   : 'Pilihan mata kuliah dan prasyarat telah memenuhi aturan. '}
                 {isRevisiKprs ? (
                   <>
-                    Revisi KPRS wajib divalidasi ulang oleh <strong>{student.dpa}</strong> sebelum masa KPRS berakhir ({periode.tanggalSelesai}),{' '}
-                    <strong>tanpa perlu melakukan perwalian / reservasi bimbingan ulang</strong>.
+                    Karena telah mendapat izin KPRS dari <strong>{student.dpa}</strong>, pengajuan perubahan rencana studi Anda akan divalidasi ulang sebelum masa KPRS berakhir ({periode.tanggalSelesai}).
                   </>
                 ) : (
                   <>
@@ -1381,6 +1487,20 @@ export default function PengisianKrsPage({ initialTab = 'KATALOG' }) {
         onReasonChange={setBypassReason}
         onSubmit={handleRequestBypass}
         isSubmitting={busyKey === 'bypass'}
+      />
+
+      <KprsPermissionModal
+        isOpen={isKprsPermModalOpen}
+        onClose={() => setIsKprsPermModalOpen(false)}
+        reason={kprsPermReason}
+        onReasonChange={(val) => {
+          setKprsPermReason(val);
+          if (kprsPermError) setKprsPermError('');
+        }}
+        onSubmit={handleSubmitKprsPermission}
+        dpaName={student.dpa}
+        isSubmitting={busyKey === 'kprs-perm'}
+        error={kprsPermError}
       />
     </div>
   );

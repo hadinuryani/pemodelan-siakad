@@ -177,6 +177,10 @@ export function mapDraftToStudentView(draft) {
     alasanBimbingan: s.alasan_bimbingan || '',
     alasanEscalation: s.alasan_escalation || '',
     krsNumber: s.krs_number || '',
+    kprsIzinStatus: s.kprs_izin_status || 'NONE',
+    kprsIzinAlasan: s.kprs_izin_alasan || '',
+    kprsIzinCatatan: s.kprs_izin_catatan || '',
+    kprsIzinWaktu: formatDateTimeID(s.kprs_izin_waktu),
     selectedClasses: items,
     committedClasses: items.filter((i) => i.status === 'COMMITTED'),
     waitingList: (draft.waiting_lists || []).map(mapWaitingListFromApi),
@@ -213,6 +217,10 @@ export function mapDosenStudentFromApi(rec) {
     alasanBimbingan: rec.alasan_bimbingan || '',
     alasanEscalation: rec.alasan_escalation || '',
     krsNumber: rec.krs_number || '',
+    kprsIzinStatus: rec.kprs_izin_status || 'NONE',
+    kprsIzinAlasan: rec.kprs_izin_alasan || '',
+    kprsIzinCatatan: rec.kprs_izin_catatan || '',
+    kprsIzinWaktu: formatDateTimeID(rec.kprs_izin_waktu),
     selectedClasses: items,
     waitingList: (rec.waiting_lists || []).map(mapWaitingListFromApi),
     ipsHistory: mapIPSHistoryFromApi(rec.ips_history || []),
@@ -301,7 +309,58 @@ export function canStudentModifyKrs(student, periode) {
       message: `KRS Anda sudah divalidasi & sah. Perubahan tambah/batal MK baru dibuka pada masa KPRS (${periode.tanggalMulaiKprs}).`,
     };
   }
+  if (student?.statusKrs === 'KRS_SAH' && periode.fase === 'KPRS' && student?.kprsIzinStatus !== 'DIIZINKAN') {
+    if (student?.kprsIzinStatus === 'MENUNGGU_IZIN') {
+      return {
+        allowed: false,
+        reasonType: 'MENUNGGU_IZIN_KPRS',
+        message: 'Permohonan izin perubahan KPRS Anda sedang menunggu persetujuan Dosen Pembimbing Akademik (DPA).',
+      };
+    }
+    if (student?.kprsIzinStatus === 'DITOLAK') {
+      return {
+        allowed: false,
+        reasonType: 'DITOLAK_IZIN_KPRS',
+        message: `Permohonan izin KPRS ditolak DPA (${student.kprsIzinCatatan || 'hubungi Dosen Pembimbing'}). Ajukan ulang izin jika diperlukan.`,
+      };
+    }
+    return {
+      allowed: false,
+      reasonType: 'BUTUH_IZIN_KPRS',
+      message: 'Sebelum melakukan KPRS, ajukan perizinan terlebih dahulu kepada Dosen Pembimbing Akademik (DPA).',
+    };
+  }
   return { allowed: true };
+}
+
+export function validateQuotaAgainstClassroom(quota, ruangId, classrooms = [], fallbackMax = 50) {
+  const num = parseInt(quota, 10);
+  const selectedRoom = classrooms.find((rm) => Number(rm.id) === Number(ruangId));
+  const maxQuota = selectedRoom?.kapasitas > 0 ? Number(selectedRoom.kapasitas) : fallbackMax;
+  if (Number.isNaN(num) || num < 1) {
+    return {
+      valid: false,
+      maxQuota,
+      roomName: selectedRoom?.nama || '',
+      message: 'Pembatasan kuota kelas baru: kapasitas minimal harus 1 kursi.',
+    };
+  }
+  if (num > maxQuota) {
+    return {
+      valid: false,
+      maxQuota,
+      roomName: selectedRoom?.nama || '',
+      message: selectedRoom
+        ? `Pembatasan kuota kelas: kapasitas ${num} kursi melebihi batas daya tampung ruang ${selectedRoom.nama} (${maxQuota} kursi).`
+        : `Pembatasan kuota kelas: kapasitas maksimal adalah ${maxQuota} kursi.`,
+    };
+  }
+  return {
+    valid: true,
+    maxQuota,
+    roomName: selectedRoom?.nama || '',
+    message: '',
+  };
 }
 
 export function calcStudentPassedSks(student) {

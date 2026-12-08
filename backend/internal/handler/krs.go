@@ -190,3 +190,21 @@ func (h *KRSHandler) RequestKaprodiBypass(w http.ResponseWriter, r *http.Request
 		"message": "Permohonan validasi susulan berhasil diteruskan ke antrean Kaprodi.",
 	})
 }
+
+func (h *KRSHandler) RequestKPRSPermission(w http.ResponseWriter, r *http.Request) {
+	claims, ok := requireClaims(w, r)
+	if !ok {
+		return
+	}
+	var req model.RequestKPRSPermissionRequest
+	if !decodeJSONBody(w, r, &req, false) {
+		return
+	}
+	if err := h.krsService.RequestKPRSPermission(r.Context(), claims.UserID, req); err != nil {
+		response.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "Permohonan izin KPRS berhasil dikirimkan kepada Dosen Pembimbing Akademik.",
+	})
+}

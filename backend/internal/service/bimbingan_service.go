@@ -56,7 +56,7 @@ func (s *bimbinganService) validateStudentBimbinganAccess(ctx context.Context, u
 	if student.StatusKRS == "ESKALASI_KAPRODI" {
 		return nil, errors.New("berkas KRS Anda sedang dalam proses pengesahan Kaprodi; reservasi bimbingan PA tidak tersedia")
 	}
-	if student.StatusKRS == "KRS_SAH" {
+	if student.StatusKRS == "KRS_SAH" && student.KPRSIzinStatus != "MENUNGGU_IZIN" && student.KPRSIzinStatus != "DIIZINKAN" {
 		return nil, errors.New("KRS Anda sudah berstatus Sah; tidak perlu melakukan bimbingan PA lagi")
 	}
 	return student, nil

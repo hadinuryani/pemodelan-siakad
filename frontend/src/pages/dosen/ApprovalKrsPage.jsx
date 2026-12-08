@@ -34,12 +34,17 @@ export default function ApprovalKrsPage() {
     const params = new URLSearchParams(window.location.search);
     return params.get('student') || null;
   });
-  const [statusFilter, setStatusFilter] = useState('MENUNGGU_DPA');
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('tab') === 'IZIN_KPRS' ? 'IZIN_KPRS' : 'MENUNGGU_DPA';
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [isRevisionMode, setIsRevisionMode] = useState(false);
   const [revisionNote, setRevisionNote] = useState('');
   const [revisionError, setRevisionError] = useState('');
   const [flaggedCourses, setFlaggedCourses] = useState([]);
+  const [kprsDecisionNote, setKprsDecisionNote] = useState('');
+  const [kprsDecisionError, setKprsDecisionError] = useState('');
   const [toastMsg, setToastMsg] = useState(null);
 
   const loadData = useCallback(async () => {
@@ -76,8 +81,23 @@ export default function ApprovalKrsPage() {
   useEffect(() => {
     loadData();
     const sync = () => loadData();
+    const handlePop = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      if (tabParam === 'IZIN_KPRS') {
+        setStatusFilter('IZIN_KPRS');
+      } else if (tabParam === 'MENUNGGU_DPA') {
+        setStatusFilter('MENUNGGU_DPA');
+      }
+      const sid = params.get('student');
+      if (sid) setSelectedStudentId(sid);
+    };
     window.addEventListener('siakad_data_updated', sync);
-    return () => window.removeEventListener('siakad_data_updated', sync);
+    window.addEventListener('popstate', handlePop);
+    return () => {
+      window.removeEventListener('siakad_data_updated', sync);
+      window.removeEventListener('popstate', handlePop);
+    };
   }, [loadData]);
 
   const showToast = (message, type = 'success') => {
@@ -94,7 +114,12 @@ export default function ApprovalKrsPage() {
 
   const filteredList = useMemo(() => {
     return myStudents.filter((s) => {
-      const matchStatus = statusFilter === 'ALL' ? true : s.statusKrs === statusFilter;
+      const matchStatus =
+        statusFilter === 'ALL'
+          ? true
+          : statusFilter === 'IZIN_KPRS'
+          ? s.statusKrs === 'KRS_SAH' && s.kprsIzinStatus === 'MENUNGGU_IZIN'
+          : s.statusKrs === statusFilter;
       const matchSearch =
         !effectiveSearch ||
         s.nama.toLowerCase().includes(effectiveSearch) ||
@@ -106,6 +131,9 @@ export default function ApprovalKrsPage() {
   const counts = useMemo(
     () => ({
       pending: myStudents.filter((s) => s.statusKrs === 'MENUNGGU_DPA').length,
+      kprsPerm: myStudents.filter(
+        (s) => s.statusKrs === 'KRS_SAH' && s.kprsIzinStatus === 'MENUNGGU_IZIN'
+      ).length,
       escalated: myStudents.filter((s) => s.statusKrs === 'ESKALASI_KAPRODI').length,
       revision: myStudents.filter((s) => s.statusKrs === 'REVISI_DPA').length,
       sah: myStudents.filter((s) => s.statusKrs === 'KRS_SAH').length,
@@ -127,12 +155,41 @@ export default function ApprovalKrsPage() {
     setRevisionNote(student.catatanRevisi || '');
     setRevisionError('');
     setFlaggedCourses(student.revisiCourses || []);
+    setKprsDecisionNote('');
+    setKprsDecisionError('');
   };
 
   const handleCloseDrawer = () => {
     setSelectedStudentId(null);
     setIsRevisionMode(false);
     setRevisionError('');
+    setKprsDecisionNote('');
+    setKprsDecisionError('');
+  };
+
+  const handleDecideKprsPermission = async (approved) => {
+    if (!selectedStudent || busy) return;
+    if (!approved && !kprsDecisionNote.trim()) {
+      setKprsDecisionError('Tuliskan catatan alasan penolakan izin KPRS untuk mahasiswa.');
+      return;
+    }
+    setKprsDecisionError('');
+    setBusy(true);
+    try {
+      const res = await dosenApi.decideKprsPermission(
+        selectedStudent.id,
+        approved,
+        kprsDecisionNote.trim()
+      );
+      showToast(res.message, approved ? 'success' : 'warning');
+      handleCloseDrawer();
+      await loadData();
+    } catch (err) {
+      setKprsDecisionError(err.message);
+      showToast(err.message, 'danger');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleApproveKrs = async () => {
@@ -252,6 +309,13 @@ export default function ApprovalKrsPage() {
               </span>
               <span className="text-slate-300">&bull;</span>
               <span>
+                <strong className={counts.kprsPerm > 0 ? 'text-[#0878C9]' : 'text-[#23364A]'}>
+                  {counts.kprsPerm}
+                </strong>{' '}
+                Izin KPRS
+              </span>
+              <span className="text-slate-300">&bull;</span>
+              <span>
                 <strong className={counts.escalated > 0 ? 'text-rose-600' : 'text-[#23364A]'}>
                   {counts.escalated}
                 </strong>{' '}
@@ -269,6 +333,7 @@ export default function ApprovalKrsPage() {
           <div className="flex items-center gap-6 border-b border-slate-200 w-full lg:w-auto overflow-x-auto">
             {[
               { id: 'MENUNGGU_DPA', label: 'Perlu Validasi', count: counts.pending, primary: true },
+              { id: 'IZIN_KPRS', label: 'Izin KPRS', count: counts.kprsPerm, primary: counts.kprsPerm > 0 },
               { id: 'REVISI_DPA', label: 'Dalam Revisi', count: counts.revision },
               { id: 'KRS_SAH', label: 'Sudah Sah', count: counts.sah, success: true },
               { id: 'ALL', label: 'Semua Anak Wali', count: counts.all },
@@ -347,10 +412,14 @@ export default function ApprovalKrsPage() {
             const totalSks = student.totalSks ?? (student.selectedClasses || []).reduce((s, m) => s + m.sks, 0);
             const courseCount = (student.selectedClasses || []).length;
             const isWaiting = student.statusKrs === 'MENUNGGU_DPA';
-            const canValidateNow = !isPeriodeClosed && !isPeriodeBelumDibuka && isWaiting;
+            const isRequestingKprs =
+              student.statusKrs === 'KRS_SAH' && student.kprsIzinStatus === 'MENUNGGU_IZIN';
+            const canValidateNow = !isPeriodeClosed && !isPeriodeBelumDibuka && (isWaiting || isRequestingKprs);
             const statusProps = getStatusBadgeProps(student.statusKrs);
 
-            const contextNote = isWaiting
+            const contextNote = isRequestingKprs
+              ? `Permohonan izin KPRS: ${student.kprsIzinAlasan || 'Meminta izin perubahan MK di masa KPRS.'}`
+              : isWaiting
               ? student.alasanBimbingan || 'Pengajuan perwalian rencana studi memerlukan evaluasi DPA.'
               : student.statusKrs === 'REVISI_DPA'
               ? `Catatan revisi: ${student.catatanRevisi || 'Menunggu perbaikan mata kuliah oleh mahasiswa.'}`
@@ -375,6 +444,11 @@ export default function ApprovalKrsPage() {
                       <Badge variant={statusProps.variant} size="xs">
                         {statusProps.label}
                       </Badge>
+                      {isRequestingKprs && (
+                        <Badge variant="warning" size="xs">
+                          Minta Izin KPRS
+                        </Badge>
+                      )}
                       {student.waktuPengajuan && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono text-slate-600 bg-slate-100 border border-slate-200/70">
                           <ClockIcon className="w-3 h-3 shrink-0 text-slate-400" />
@@ -428,7 +502,7 @@ export default function ApprovalKrsPage() {
                       {canValidateNow ? (
                         <>
                           <ClipboardCheckIcon className="w-4 h-4" />
-                          <span>Evaluasi &amp; Putuskan</span>
+                          <span>{isRequestingKprs ? 'Putuskan Izin KPRS' : 'Evaluasi & Putuskan'}</span>
                         </>
                       ) : (
                         <>
@@ -508,6 +582,53 @@ export default function ApprovalKrsPage() {
                   </div>
                   <p className="text-[#23364A]">
                     No. Dokumen: <strong className="font-mono">{selectedStudent.krsNumber || '-'}</strong> &bull; {selectedStudent.jalurPengesahan}
+                  </p>
+                </div>
+              )}
+
+              {selectedStudent.statusKrs === 'KRS_SAH' &&
+                selectedStudent.kprsIzinStatus === 'MENUNGGU_IZIN' &&
+                !isPeriodeClosed &&
+                !isPeriodeBelumDibuka && (
+                  <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-[#23364A] space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-bold text-amber-900 flex items-center gap-1.5">
+                        <AlertTriangleIcon className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>Permohonan Izin Perubahan KPRS</span>
+                      </span>
+                      {selectedStudent.kprsIzinWaktu && (
+                        <span className="text-[11px] font-mono text-amber-800">
+                          {selectedStudent.kprsIzinWaktu}
+                        </span>
+                      )}
+                    </div>
+                    <p className="bg-white px-3 py-2 rounded-lg border border-amber-200/80 text-slate-700">
+                      <strong>Alasan Mahasiswa:</strong> &ldquo;{selectedStudent.kprsIzinAlasan}&rdquo;
+                    </p>
+                    {kprsDecisionError && <Alert variant="danger">{kprsDecisionError}</Alert>}
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Catatan Keputusan Izin KPRS (Wajib bila menolak)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={kprsDecisionNote}
+                        onChange={(e) => {
+                          setKprsDecisionNote(e.target.value);
+                          if (kprsDecisionError) setKprsDecisionError('');
+                        }}
+                        placeholder="Contoh: Disetujui untuk penukaran kelas MK pilihan."
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-hidden"
+                      />
+                    </div>
+                  </div>
+                )}
+
+              {selectedStudent.kprsIzinStatus === 'DIIZINKAN' && (
+                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-[#23364A] space-y-1">
+                  <div className="font-bold text-[#0878C9]">Izin Perubahan KPRS Sudah Diberikan</div>
+                  <p className="text-slate-600">
+                    {selectedStudent.kprsIzinCatatan || 'Mahasiswa telah diizinkan mengubah MK pada masa KPRS.'}
                   </p>
                 </div>
               )}
@@ -644,6 +765,33 @@ export default function ApprovalKrsPage() {
               <Button type="button" variant="outline" size="sm" onClick={handleCloseDrawer}>
                 Tutup
               </Button>
+
+              {selectedStudent.statusKrs === 'KRS_SAH' &&
+                selectedStudent.kprsIzinStatus === 'MENUNGGU_IZIN' &&
+                !isPeriodeClosed &&
+                !isPeriodeBelumDibuka && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => handleDecideKprsPermission(false)}
+                    >
+                      Tolak Izin KPRS
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      isLoading={busy}
+                      onClick={() => handleDecideKprsPermission(true)}
+                    >
+                      <CheckCircleIcon className="w-4 h-4" />
+                      <span>Izinkan KPRS</span>
+                    </Button>
+                  </div>
+                )}
 
               {selectedStudent.statusKrs === 'MENUNGGU_DPA' && !isPeriodeClosed && !isPeriodeBelumDibuka && (
                 <div className="flex items-center gap-2">

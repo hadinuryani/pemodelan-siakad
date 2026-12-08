@@ -14,6 +14,7 @@ type DosenService interface {
 	GetAdvisees(ctx context.Context, userID int) ([]model.DosenStudentRecord, error)
 	ApproveStudentKRS(ctx context.Context, userID int, studentID int) error
 	RequestRevision(ctx context.Context, userID int, studentID int, req model.RevisionRequest) error
+	DecideKPRSPermission(ctx context.Context, userID int, studentID int, req model.KPRSPermissionDecisionRequest) error
 }
 
 type dosenService struct {
@@ -189,4 +190,27 @@ func (s *dosenService) RequestRevision(ctx context.Context, userID int, studentI
 	}
 
 	return s.dosenRepo.RequestRevision(ctx, student.ID, catatan, req.RevisiCourses)
+}
+
+func (s *dosenService) DecideKPRSPermission(ctx context.Context, userID int, studentID int, req model.KPRSPermissionDecisionRequest) error {
+	student, period, err := s.verifyDPAOwnershipAndPeriod(ctx, userID, studentID)
+	if err != nil {
+		return err
+	}
+	if period.Fase != "KPRS" {
+		return errors.New("persetujuan izin KPRS hanya dapat diproses pada Masa Perubahan (KPRS)")
+	}
+	if student.StatusKRS != "KRS_SAH" || student.KPRSIzinStatus != "MENUNGGU_IZIN" {
+		return errors.New("mahasiswa ini tidak memiliki permohonan izin KPRS yang sedang menunggu persetujuan")
+	}
+
+	catatan := strings.TrimSpace(req.Catatan)
+	if !req.Approved && catatan == "" {
+		return errors.New("catatan alasan penolakan izin KPRS wajib diisi")
+	}
+	if req.Approved && catatan == "" {
+		catatan = "Izin perubahan rencana studi (KPRS) disetujui oleh Dosen Wali"
+	}
+
+	return s.dosenRepo.DecideKPRSPermission(ctx, student.ID, req.Approved, catatan)
 }

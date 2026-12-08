@@ -17,6 +17,12 @@ type RevisionRequest struct {
 	RevisiCourses []string `json:"revisi_courses"`
 }
 
+// KPRSPermissionDecisionRequest adalah payload DPA saat mengizinkan atau menolak permohonan KPRS mahasiswa
+type KPRSPermissionDecisionRequest struct {
+	Approved bool   `json:"approved"`
+	Catatan  string `json:"catatan"`
+}
+
 // UpdatePeriodRequest adalah payload Kaprodi untuk mengatur periode & fase KRS/KPRS
 type UpdatePeriodRequest struct {
 	TahunAkademik     string `json:"tahun_akademik"`
@@ -160,9 +166,10 @@ type WaitingListProposal struct {
 	AmbangBatas     int                  `json:"ambang_batas"`
 	StatusCukup     bool                 `json:"status_cukup"`
 	UsulanKelas     string               `json:"usulan_kelas"`
-	ClassLetter     string               `json:"class_letter"`
-	KapasitasBaru   int                  `json:"kapasitas_baru"`
-	DefaultPJMKID   *int                 `json:"default_pjmk_id,omitempty"`
+	ClassLetter      string               `json:"class_letter"`
+	KapasitasBaru    int                  `json:"kapasitas_baru"`
+	MaxKapasitasBaru int                  `json:"max_kapasitas_baru"`
+	DefaultPJMKID    *int                 `json:"default_pjmk_id,omitempty"`
 	DefaultPJMK     string               `json:"default_pjmk"`
 	DefaultRuangID  *int                 `json:"default_ruang_id,omitempty"`
 	DefaultRuang    string               `json:"default_ruang"`

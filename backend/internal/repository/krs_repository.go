@@ -25,6 +25,7 @@ type KRSRepository interface {
 	RemoveFromWaitingList(ctx context.Context, waitingID int, studentID int) error
 	SubmitStudentKRS(ctx context.Context, studentID int, alasanBimbingan string) error
 	RequestKaprodiBypass(ctx context.Context, studentID int, reason string) error
+	RequestKPRSPermission(ctx context.Context, studentID int, reason string) error
 }
 
 type krsRepository struct {
@@ -522,4 +523,22 @@ func (r *krsRepository) RequestKaprodiBypass(ctx context.Context, studentID int,
 	}
 
 	return tx.Commit()
+}
+
+func (r *krsRepository) RequestKPRSPermission(ctx context.Context, studentID int, reason string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE students
+		SET kprs_izin_status = 'MENUNGGU_IZIN',
+		    kprs_izin_alasan = ?,
+		    kprs_izin_catatan = '',
+		    kprs_izin_waktu = NOW()
+		WHERE id = ? AND status_krs = 'KRS_SAH'
+	`, reason, studentID)
+	if err != nil {
+		return fmt.Errorf("gagal mengajukan izin KPRS: %w", err)
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		return errors.New("permohonan izin KPRS hanya berlaku untuk berkas KRS yang sudah Sah")
+	}
+	return nil
 }

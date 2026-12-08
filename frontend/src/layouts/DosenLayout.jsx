@@ -51,6 +51,9 @@ export default function DosenLayout({
   };
 
   const pendingCount = records.filter((r) => r.statusKrs === 'MENUNGGU_DPA').length;
+  const kprsPermissionCount = records.filter(
+    (r) => r.statusKrs === 'KRS_SAH' && r.kprsIzinStatus === 'MENUNGGU_IZIN'
+  ).length;
   const escalatedCount = records.filter((r) => r.statusKrs === 'ESKALASI_KAPRODI').length;
   const isPeriodeActive = periode?.status === 'AKTIF';
 
@@ -72,16 +75,29 @@ export default function DosenLayout({
         desc: `Masa pengisian KRS mahasiswa dibuka mulai ${periode.tanggalMulai}.`,
         path: '/dosen/jadwal-bimbingan',
       });
-    } else if (pendingCount > 0) {
-      notifications.push({
-        id: 'd-wait',
-        type: 'warning',
-        title: `${pendingCount} Pengajuan KRS Menunggu Validasi`,
-        desc: `Validasi perwalian sebelum masa KPRS berakhir (${periode.tanggalSelesai}).`,
-        path: '/dosen/approval-krs',
-      });
+    } else {
+      if (kprsPermissionCount > 0) {
+        notifications.push({
+          id: 'd-kprs-izin',
+          type: 'info',
+          title: `${kprsPermissionCount} Permohonan Izin KPRS Menunggu`,
+          desc: 'Mahasiswa membutuhkan izin Anda sebelum dapat mengubah MK di masa KPRS.',
+          path: '/dosen/approval-krs?tab=IZIN_KPRS',
+        });
+      }
+      if (pendingCount > 0) {
+        notifications.push({
+          id: 'd-wait',
+          type: 'warning',
+          title: `${pendingCount} Pengajuan KRS Menunggu Validasi`,
+          desc: `Validasi perwalian sebelum masa KPRS berakhir (${periode.tanggalSelesai}).`,
+          path: '/dosen/approval-krs',
+        });
+      }
     }
   }
+
+  const totalActionCount = pendingCount + kprsPermissionCount;
 
   const menuItems = [
     { id: 'dashboard', label: 'Beranda Dosen PA', path: '/dosen', icon: <HomeIcon /> },
@@ -91,7 +107,7 @@ export default function DosenLayout({
       label: 'Evaluasi & Approval KRS',
       path: '/dosen/approval-krs',
       icon: <ClipboardCheckIcon />,
-      badge: isPeriodeActive && pendingCount > 0 ? pendingCount : null,
+      badge: isPeriodeActive && totalActionCount > 0 ? totalActionCount : null,
       badgeVariant: 'warning',
     },
     {

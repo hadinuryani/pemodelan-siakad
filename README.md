@@ -136,8 +136,8 @@ Durasi ideal: **10–15 menit**, mengalir lurus dari **Fase 1 hingga Fase 4**.
 2. **[Jendela Kaprodi] `Tinjauan Kaprodi` & Auto-Enroll FIFO**
    - Buka **`Otorisasi & Pengesahan`** (`/kaprodi/pengesahan`) tab **`Otorisasi Kelas Baru`**.
    - Karena ambang `min_antrean_baru = 1` terpenuhi, rekomendasi otomatis tampil (*task* `Mengirim Rekomendasi / Daftar Antrean ke Kaprodi` → `Meninjau Usulan & Ketersediaan Ruang-Dosen`).
-   - Klik **Setujui / Buka Kelas Baru** (*gateway* **`Disetujui Buka Kelas Baru?` `[Disetujui (Cukup Kuota)]`**), pilih Dosen Pengampu & Ruangan bebas bentrok, lalu konfirmasi *(bila menekan **Tolak**, sistem masuk cabang `[Ditolak]` → `Mencatat Penolakan & Info Kelas Belum Dibuka` dan menawarkan `Pilih MK Alternatif?` di sisi mahasiswa)*.
-   - **Poin bicara:** *"Sistem menjalankan `Membuka Kelas Baru & Mendaftarkan Pengantre FIFO`, lalu mengecek ulang **`Lolos Cek Ulang Bentrok & SKS?` `[Lolos]`** → `Memasukkan Mahasiswa & Kirim Notifikasi Lonceng` → cek `Status KRS Sudah Sah?` `[Tidak (Belum Sah)]` (atau jika sudah Sah otomatis mengembalikan ke `Menunggu Validasi DPA` untuk revalidasi). Seluruh lane HIMATIF pada As-Is tereliminasi."*
+   - Klik **Sahkan Kelas Baru** (*gateway* **`Disetujui Buka Kelas Baru?` `[Disetujui (Cukup Kuota)]`**), pilih Dosen Pengampu & Ruangan bebas bentrok, dan atur **Kapasitas** sesuai **Pembatasan Kuota Kelas Baru (`1 – Kapasitas Ruangan`, mis. maks `40`/`50` kursi)** *(bisa didemokan juga penolakan bila kapasitas melebihi kapasitas ruang)*, lalu klik **`Sahkan & Jalankan Auto-Enroll`** *(bila menekan **Tolak**, sistem masuk cabang `[Ditolak]` → `Mencatat Penolakan & Info Kelas Belum Dibuka` dan menawarkan `Pilih MK Alternatif?` di sisi mahasiswa)*.
+   - **Poin bicara:** *"Sistem menjalankan `Membuka Kelas Baru (Sesuai Kapasitas Ruang) & Daftarkan Antrean FIFO`, lalu mengecek ulang **`Lolos Cek Ulang Bentrok & SKS?` `[Lolos]`** → `Memasukkan Mahasiswa & Kirim Notifikasi Lonceng` → cek `Status KRS Sudah Sah?` `[Tidak (Belum Sah)]` (atau jika sudah Sah otomatis mengembalikan ke `Menunggu Validasi DPA` untuk revalidasi). Pembatasan kuota mencegah kelas baru melebihi daya tampung ruang, dan pengantre berlebih tetap menunggu FIFO. Seluruh lane HIMATIF pada As-Is tereliminasi."*
 
 ---
 
@@ -157,10 +157,14 @@ Durasi ideal: **10–15 menit**, mengalir lurus dari **Fase 1 hingga Fase 4**.
 3. **[Jendela Mahasiswa — Dimas `250411100001`] Dokumen KRS Sah & Penguncian Bimbingan PA**
    - Buka **`Dokumen KRS Sah`** (`/mahasiswa/dokumen-krs`): tunjukkan nomor registrasi resmi (`KRS/2026-GANJIL/IF/0001`) dan tombol **`Cetak / Unduh PDF`** (*task* `Mengunduh / Mencetak Dokumen KRS Sah`).
    - Buka **`Jadwal Bimbingan DPA`** (`/mahasiswa/bimbingan`): tunjukkan banner hijau penguncian otomatis ***"KRS Sudah Sah — Tidak Perlu Bimbingan PA Lagi"***.
-4. **[Jendela Kaprodi & Mahasiswa] `Ingin Revisi KPRS?` `[Revisi KPRS (Masa KPRS)]` Tanpa Perwalian Ulang**
+4. **[Jendela Kaprodi, Mahasiswa & DPA] `Ingin Revisi KPRS?` `[Revisi KPRS (Masa KPRS)]` Wajib Perizinan Dosen Pembimbing**
    - Di **Jendela Kaprodi** (`/kaprodi/penetapan-matakuliah` → `Atur Jadwal KRS & KPRS`), pindahkan tahap ke **`Tahap 2: Masa Perubahan (KPRS)`** → Simpan.
-   - Kembali ke **Jendela Mahasiswa (`250411100001`)** di `/mahasiswa/dokumen-krs`: tunjukkan kini muncul tombol **`Revisi KPRS`** di samping `Cetak / Unduh PDF`.
-   - Klik **`Revisi KPRS`** (*task* `Mereset Status KRS Sah ke Draf (Wajib Validasi Ulang)` → *gateway* **`Pilih Revisi KPRS? (Tanpa Perwalian)`**), ubah/tambah 1 MK, submit ulang ke DPA, lalu DPA klik **`Setujui & Sahkan KRS`** kembali tanpa perlu booking bimbingan ulang.
+   - Kembali ke **Jendela Mahasiswa (`250411100001`)** di `/mahasiswa/dokumen-krs` atau `/mahasiswa/krs`: tunjukkan bahwa pilihan MK **tetap terkunci sebelum ada izin DPA**, dan kini muncul tombol **`Ajukan Izin KPRS`**.
+   - Klik **`Ajukan Izin KPRS`** → isi alasan perubahan (misal: *"Ingin menukar kelas mata kuliah"*) → kirim (*task* `Mengajukan Permohonan & Alasan Izin KPRS` → `Mencatat Permohonan & Notifikasi Izin KPRS DPA`). Status izin menjadi **`MENUNGGU_IZIN`**.
+   - Di **Jendela DPA (`197807252005012001`)** pada `/dosen/approval-krs` tab **`Izin KPRS`**, klik **`Putuskan Izin KPRS`** (*task* `Meninjau & Memutuskan Izin Perubahan KPRS` → *gateway* **`Izin KPRS Disetujui?`**):
+     - *(Opsional uji penolakan: bila menekan **Tolak Izin KPRS**, KRS awal mahasiswa tetap `KRS Sah` dan perubahan tetap dikunci).*
+     - Klik **`Izinkan KPRS`** (**`[Diizinkan]`** → `Membuka Akses KPRS & Status Menunggu Revisi` → *gateway* **`Pilih Revisi KPRS? (Sudah Izin DPA)`**).
+   - Kembali ke **Jendela Mahasiswa (`250411100001`)**: refresh/sinkronkan — banner hijau **"Izin KPRS Disetujui"** aktif dan checklist MK terbuka! Ubah/tambah 1 MK, submit ulang ke DPA, lalu DPA klik **`Setujui & Sahkan KRS`** kembali.
 5. **[Jendela Kaprodi & Mahasiswa] Penutupan Serentak, Eskalasi Otomatis (`ESKALASI_KAPRODI`), Validasi Susulan & Audit Log**
    - Di **Jendela Kaprodi** (`/kaprodi/pengesahan`), klik **`Akhiri Masa KPRS (Tutup Validasi DPA)`** → Konfirmasi (*gateway* `Periode KPRS Masih Aktif?` **`[Periode Ditutup Serentak]`**).
    - Ini memicu dua cabang *gateway* **`Status Berkas saat Ditutup?`**:
